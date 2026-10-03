@@ -31,12 +31,24 @@ function formatProxyLabel(p) {
   return `${p.name} — checking…`;
 }
 
+function proxyMessage(message, retry = false) {
+  const label = document.getElementById("proxyStatus");
+  if (label) { label.textContent = message; label.hidden = !message; }
+  const button = document.getElementById("proxyRetry");
+  if (button) button.hidden = !retry;
+}
+
 async function fetchProxies() {
-  const res = await fetch("/api/proxies", { signal: AbortSignal.timeout(10000) });
-  if (!res.ok) throw new Error(`Proxy list returned ${res.status}.`);
-  const proxies = await res.json();
-  if (!Array.isArray(proxies)) throw new Error("Invalid proxy list.");
-  return proxies;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const res = await fetch("/api/proxies", { signal: controller.signal, cache: "no-store" });
+    if (res.status === 401) { location.replace("/login"); throw new Error("Sign in again to use the proxy."); }
+    if (!res.ok) throw new Error(`Proxy list returned ${res.status}.`);
+    const proxies = await res.json();
+    if (!Array.isArray(proxies)) throw new Error("Invalid proxy list.");
+    return proxies;
+  } finally { clearTimeout(timeout); }
 }
 
 // Renders the dropdown from the latest proxy list and returns whichever
@@ -86,17 +98,29 @@ function renderProxyOptions(proxies) {
 // first list load failing), so every refresh re-syncs the transport to
 // whatever ends up selected instead of assuming the two agree.
 let appliedProxyId = null;
+let appliedBareEndpoint = null;
+let transportStalled = false;
 let transportSwitch = Promise.resolve();
 
 function switchToProxy(proxy) {
   // Transport changes must finish in selection order, even when loading a
   // backend takes longer than the next dropdown change or health refresh.
   const next = transportSwitch.catch(() => {}).then(async () => {
-    if (!bareMuxConnection || !proxy || proxy.id === appliedProxyId) return;
-    await bareMuxConnection.setTransport("/baremod/index.mjs", [
-      new URL(proxy.bareEndpoint, location.origin).href,
-    ]);
+    if (transportStalled) throw new Error("The proxy worker stopped responding. Retry to reconnect.");
+    if (!bareMuxConnection || !proxy || proxy.id === appliedProxyId && proxy.bareEndpoint === appliedBareEndpoint) return;
+    let timer;
+    try {
+      await Promise.race([
+        bareMuxConnection.setTransport("/baremod/index.mjs", [new URL(proxy.bareEndpoint, location.origin).href]),
+        new Promise((_resolve, reject) => { timer = setTimeout(() => {
+          // Do not switch again while a timed-out worker operation is still alive.
+          transportStalled = true;
+          reject(new Error("The proxy worker stopped responding. Retry to reconnect."));
+        }, 10000); }),
+      ]);
+    } finally { clearTimeout(timer); }
     appliedProxyId = proxy.id;
+    appliedBareEndpoint = proxy.bareEndpoint;
   });
   transportSwitch = next;
   return next;
@@ -120,14 +144,21 @@ async function refreshProxies() {
 }
 
 proxyPicker.addEventListener("change", () => refreshProxies());
+document.getElementById("proxyRetry")?.addEventListener("click", () => location.reload());
 
 async function setupProxy() {
   bareMuxConnection = new BareMuxConnection("/baremux/worker.js");
   // A temporary API/transport failure during startup should recover without
   // requiring a page reload. Engine registration still awaits this setup.
-  while (!await refreshProxies()) {
-    await new Promise(resolve => setTimeout(resolve, PROXY_REFRESH_MS));
+  proxyMessage("Connecting…");
+  let connected = false;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (await refreshProxies()) { connected = true; break; }
+    if (transportStalled) break;
+    if (attempt < 2) await new Promise(resolve => setTimeout(resolve, PROXY_REFRESH_MS));
   }
+  if (!connected) throw new Error("Could not connect to the proxy. Retry to reconnect.");
+  proxyMessage("");
 
   // Keeps the latency figures fresh, and moves the transport if the selected
   // backend went offline and the dropdown fell back to another one. Matches how often
@@ -136,6 +167,7 @@ async function setupProxy() {
 }
 const transportReady = setupProxy().then(() => true).catch((err) => {
   console.error("Proxy setup failed:", err);
+  proxyMessage("Could not connect to the proxy.", true);
   proxyDot.className = "proxy-dot offline";
   return false;
 });

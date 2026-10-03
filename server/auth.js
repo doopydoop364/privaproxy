@@ -123,7 +123,11 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts } = {
         res.redirect(303, "/login");
       });
       app.use((req, res, next) => {
-        if (rewriteBare(req) || authorized(req)) return next();
+        // Worker imports can omit cookies. These paths serve only public runtime
+        // files; personal APIs, the app HTML, and bare transports still need auth.
+        const publicAsset = /^(?:GET|HEAD)$/.test(req.method) &&
+          /^\/(?:css|js|uv|scramjet|baremux|baremod|vendor)\/[^?]*\.(?:js|mjs|css|wasm|map)$/.test(req.path);
+        if (publicAsset || rewriteBare(req) || authorized(req)) return next();
         if (req.method === "GET" && !req.path.startsWith("/api/") && !req.path.startsWith("/bare")) return res.redirect(303, "/login");
         res.status(401).json({ error: "unauthorized", message: "Sign in first." });
       });

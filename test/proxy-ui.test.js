@@ -8,21 +8,23 @@ const { El, tick } = require("./helpers/fakeDom");
 const A = { id: "a", name: "A", bareEndpoint: "/bare/", online: true };
 const B = { id: "b", name: "B", bareEndpoint: "/bare2/", online: true };
 
-async function boot() {
-  const elements = new Map(["proxyPicker", "proxyDot", "enginePicker"].map(id => [id, new El("select")]));
+async function boot({ abortSignal = AbortSignal, transport, timers } = {}) {
+  const elements = new Map(["proxyPicker", "proxyDot", "enginePicker", "proxyStatus", "proxyRetry"].map(id => [id, new El("select")]));
   const calls = [];
   const context = vm.createContext({
     document: { querySelectorAll: () => [], getElementById: id => elements.get(id), createElement: tag => new El(tag) },
-    location: { origin: "http://localhost:3000" }, URL, AbortSignal, setTimeout, setInterval() {},
+    location: { origin: "http://localhost:3000" }, URL, AbortSignal: abortSignal, AbortController,
+    setTimeout: timers ? (fn, ms) => { const id = {}; timers.set(id, { fn, ms }); return id; } : setTimeout,
+    clearTimeout: timers ? id => timers.delete(id) : clearTimeout, setInterval() {},
     console: { error() {} },
     fetch: async () => ({ ok: true, json: async () => [A, B] }),
     BareMuxConnection: class {
-      async setTransport(_module, args) { calls.push(args[0]); if (context.hold) await context.hold; }
+      async setTransport(_module, args) { calls.push(args[0]); if (transport) return transport(); if (context.hold) await context.hold; }
     },
   });
   const source = fs.readFileSync(path.join(__dirname, "../public/js/app.js"), "utf8")
     .replace(/^import[^\n]*\n/, "").split("// Registration can resolve")[0];
-  vm.runInContext(source + "\nglobalThis.api = { switchToProxy, refreshProxies };", context);
+  vm.runInContext(source + "\nglobalThis.api = { switchToProxy, refreshProxies, fetchProxies, transportReady };", context);
   await tick();
   calls.length = 0;
   return { context, calls, elements };
@@ -68,4 +70,28 @@ test("malformed address-bar URLs become valid searches for either engine", () =>
     assert.equal(url.searchParams.get("q"), raw);
   }
   assert.equal(context.normalize("HTTPS://Example.com"), "https://example.com/");
+});
+
+
+test("proxy startup works in browsers without AbortSignal.timeout", async () => {
+  const { context } = await boot({ abortSignal: {} });
+  assert.equal(await context.api.transportReady, true);
+  assert.equal((await context.api.fetchProxies()).length, 2);
+});
+
+test("a stalled proxy worker ends loading and offers retry", async () => {
+  const timers = new Map();
+  const { context, elements } = await boot({ timers, transport: () => new Promise(() => {}) });
+  const timeout = [...timers.values()].find(timer => timer.ms === 10000);
+  assert.ok(timeout, "worker timeout scheduled");
+  timeout.fn();
+  assert.equal(await context.api.transportReady, false);
+  assert.equal(elements.get("proxyRetry").hidden, false);
+  assert.match(elements.get("proxyStatus").textContent, /Could not connect/);
+});
+
+test("a refreshed transport credential is applied even when the backend ID stays the same", async () => {
+  const { context, calls } = await boot();
+  await context.api.switchToProxy({ ...A, bareEndpoint: "/bare/_auth/new-session/" });
+  assert.equal(calls.at(-1), "http://localhost:3000/bare/_auth/new-session/");
 });

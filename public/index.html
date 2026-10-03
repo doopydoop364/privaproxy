@@ -11,8 +11,6 @@
 <body>
   <header class="topbar">
     <div class="brand">privaproxy</div>
-    <a id="accountLink" href="/account" hidden>Account</a>
-    <span id="accountSync" role="status" style="font-size:.8rem" ></span>
 
     <nav class="tabs" role="tablist">
       <button class="tab is-active" data-view="browser" role="tab">Browser</button>
@@ -28,6 +26,15 @@
       </select>
       <span class="proxy-dot" id="proxyDot"></span>
       <select id="proxyPicker" aria-label="Choose proxy backend"></select>
+      <span id="proxyStatus" class="proxy-status" role="status" hidden></span>
+      <button id="proxyRetry" class="proxy-retry" type="button" hidden>Retry</button>
+    </div>
+    <div id="accountControls" class="account-controls" hidden>
+      <a id="accountLink" class="account-link" href="/account" title="Manage your account">
+        <span id="accountAvatar" class="account-avatar" aria-hidden="true"></span>
+        <span class="account-details"><span id="accountName" class="account-name">Account</span><span id="accountSync" class="account-sync" role="status"></span></span>
+        <svg class="account-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+      </a>
     </div>
   </header>
 

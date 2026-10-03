@@ -10,6 +10,7 @@ async function fixture(t, options = {}) {
   const accounts = createAccounts({ directory, ...options });
   const auth = createAuth(undefined, { accounts }); auth.setBareEndpoints(["/bare/"]);
   const app = express(); auth.mount(app);
+  app.get(["/baremux/worker.js", "/baremod/index.mjs", "/scramjet/scramjet.wasm.wasm"], (_req, res) => res.type("application/javascript").send("/* public runtime */"));
   app.get("/api/private", (_req, res) => res.send("private"));
   app.get("/api/proxies", (req, res) => res.json({ endpoint: auth.bareEndpoint(req, "/bare/") }));
   app.get("/bare/v3/", (_req, res) => res.send("bare"));
@@ -119,4 +120,18 @@ test("profile write limits are enforced per account", async t => {
   for (let i = 0; i < 120; i++) assert.equal((await f.patch(alice, { ytQuality: "720" })).status, 200);
   assert.equal((await f.patch(alice, { ytQuality: "1080" })).status, 429);
   assert.equal((await f.patch(bob, { ytQuality: "1080" })).status, 200);
+});
+
+
+test("worker runtime imports can omit cookies while personal APIs and bare traffic stay protected", async t => {
+  const f = await fixture(t);
+  for (const file of ["/baremux/worker.js", "/baremod/index.mjs", "/scramjet/scramjet.wasm.wasm"]) {
+    const response = await fetch(f.origin + file, { credentials: "omit" });
+    assert.equal(response.status, 200);
+    assert.match(await response.text(), /public runtime/);
+  }
+  for (const endpoint of ["/api/private", "/api/account/profile", "/api/account/bootstrap.js", "/bare/v3/"]) {
+    assert.equal((await fetch(f.origin + endpoint, { credentials: "omit" })).status, 401);
+  }
+  assert.equal((await fetch(f.origin + "/baremux/worker.js", { method: "POST" })).status, 401);
 });

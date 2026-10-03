@@ -102,7 +102,12 @@
   });
   window.addEventListener("DOMContentLoaded", () => {
     const link = document.getElementById("accountLink");
-    if (link) { link.hidden = false; link.textContent = boot.user.username; }
+    if (link) {
+      document.getElementById("accountControls").hidden = false;
+      document.getElementById("accountName").textContent = boot.user.username;
+      document.getElementById("accountAvatar").textContent = boot.user.username.slice(0, 1).toUpperCase();
+      link.setAttribute("aria-label", `Manage account for ${boot.user.username}`);
+    }
     status("Saved to your account");
     for (const form of document.querySelectorAll('form[action="/logout"]')) {
       const input = document.createElement("input"); input.type = "hidden"; input.name = "csrf"; input.value = boot.csrf; form.appendChild(input);
