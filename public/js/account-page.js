@@ -4,8 +4,30 @@
   if (!boot?.enabled) { location.replace(window.PrivaPath("/login")); return; }
   const message = document.getElementById("message");
   document.getElementById("identity").textContent = `Signed in as ${boot.user.username}${boot.user.admin ? " (administrator)" : ""}`;
-  const logout = document.getElementById("accountLogout"), csrf = document.createElement("input");
-  csrf.type = "hidden"; csrf.name = "csrf"; csrf.value = boot.csrf; logout.appendChild(csrf);
+  const engineKey = "privaproxy.searchEngine";
+  const enginePicker = document.getElementById("accountSearchEngine");
+  const configStatus = document.getElementById("searchConfigStatus");
+  function syncEngine() {
+    enginePicker.value = window.PrivaStorage.getItem(engineKey) === "privasearch" ? "privasearch" : "duckduckgo";
+  }
+  syncEngine();
+  window.addEventListener("storage", event => { if (event.key === engineKey) syncEngine(); });
+  enginePicker.addEventListener("change", async () => {
+    window.PrivaStorage.setItem(engineKey, enginePicker.value);
+    await window.PrivaAccount.flush();
+  });
+  (async () => {
+    const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await fetch(window.PrivaPath("/api/privasearch/config"), { signal: controller.signal });
+      if (!response.ok) throw new Error("Configuration unavailable");
+      const enabled = (await response.json()).enabled === true;
+      enginePicker.querySelector('[value="privasearch"]').disabled = !enabled;
+      configStatus.textContent = enabled ? "" : "PrivaSearch is not configured on this server.";
+    } catch {
+      configStatus.textContent = "Could not check PrivaSearch availability. Reload to try again.";
+    } finally { clearTimeout(timeout); enginePicker.disabled = false; }
+  })();
   async function post(path, body) {
     const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": boot.csrf }, body: JSON.stringify(body) });
     const data = await res.json().catch(() => null);

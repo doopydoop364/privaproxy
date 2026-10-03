@@ -10,17 +10,13 @@ const SOURCE = fs.readFileSync(path.join(__dirname, "../public/js/privasearch.js
 const hit = (n, extra = {}) => ({ url: `https://h${n}.example/p`, title: `Result ${n}`, snippet: `snippet ${n}`, host: `h${n}.example`, score: 50 - n, fetchedAt: Date.now() - 3 * 86400000, matchedTerms: 2, totalTerms: 2, ...extra });
 const answer = (hits, extra = {}) => ({ query: "q", total: hits.length, offset: 0, limit: 10, hits, index: { state: "ready", documents: 5 }, crawl: { triggered: false, state: "none", candidates: 0 }, ...extra });
 
-/** Boots public/js/privasearch.js in a fake page: the form, both dropdowns, the results list, and the two top tabs it can click. */
+/** Boots public/js/privasearch.js in a fake page: the form, account preference events, the results list, and the two top tabs it can click. */
 async function boot({ config = { enabled: true }, respond, store = {} } = {}) {
   const byId = new Map(), calls = [], timers = new Map(), browse = [], clicks = [];
   const make = (id, tag = "div") => { const e = new El(tag); byId.set(id, e); return e; };
   const form = make("psForm", "form"), input = make("psInput", "input"), status = make("psStatus", "p"), list = make("psResults", "ol"), more = make("psMore", "button"), view = make("view-search");
   status.hidden = true; more.hidden = true;
-  const pickers = ["psEngine", "searchEnginePicker"].map((id) => {
-    const select = make(id, "select");
-    for (const value of ["duckduckgo", "privasearch"]) { const o = new El("option"); o.value = value; o.textContent = value; select.appendChild(o); }
-    select.value = "duckduckgo"; return select;
-  });
+  const listeners = new Map();
   const searchTab = new El("button"); searchTab.addEventListener("click", () => { clicks.push("search"); view.classList.add("is-active"); });
   let nextTimer = 0;
   const storage = new Map(Object.entries(store));
@@ -35,31 +31,37 @@ async function boot({ config = { enabled: true }, respond, store = {} } = {}) {
       return { ok: r.status < 400, status: r.status, json: async () => { if (r.body === undefined) throw new Error("not json"); return r.body; } };
     },
     privaproxyBrowse: (target) => browse.push(target),
+    addEventListener: (type, fn) => listeners.set(type, fn),
   };
   window_.PrivaPath = path => path; window_.PrivaStorage = window_.localStorage; window_.window = window_; window_.globalThis = window_;
   vm.createContext(window_); vm.runInContext(SOURCE, window_);
   await window_.privasearchUi.ready; await tick();
-  return { ui: window_.privasearchUi, calls, timers, browse, clicks, storage, form, input, status, list, more, view, pickers, searchTab,
+  return { ui: window_.privasearchUi, calls, timers, browse, clicks, storage, form, input, status, list, more, view, searchTab,
+    changePreference(value) { storage.set("privaproxy.searchEngine", value); listeners.get("storage")({ key: "privaproxy.searchEngine" }); },
     searchCalls: () => calls.filter((c) => c.startsWith("/api/privasearch/search")),
     submit(q) { input.value = q; form.dispatch("submit"); }, flush: async () => { for (let i = 0; i < 5; i++) await tick(); },
     runTimer() { const [id, t] = [...timers][0] || []; assert.ok(t, "a timer is scheduled"); timers.delete(id); t.fn(); } };
 }
 
-test("the dropdown offers DuckDuckGo and PrivaSearch, defaults to the existing engine, remembers the choice and keeps both selectors in sync", async () => {
+test("search uses the saved account preference and responds to settings changes in another tab", async () => {
   const ui = await boot();
-  assert.deepEqual(ui.pickers.map((p) => p.value), ["duckduckgo", "duckduckgo"]);
-  assert.equal(ui.pickers[0].children.find((o) => o.value === "privasearch").disabled, false);
-  ui.pickers[1].value = "privasearch"; ui.pickers[1].dispatch("change");
-  assert.deepEqual([ui.pickers[0].value, ui.ui.engine, ui.storage.get("privaproxy.searchEngine")], ["privasearch", "privasearch", "privasearch"]);
-  const again = await boot({ store: { "privaproxy.searchEngine": "privasearch" } }); assert.equal(again.ui.engine, "privasearch"); assert.equal(again.pickers[1].value, "privasearch");
+  assert.equal(ui.ui.engine, "duckduckgo");
+  ui.changePreference("privasearch");
+  assert.equal(ui.ui.engine, "privasearch");
+  const again = await boot({ store: { "privaproxy.searchEngine": "privasearch" } });
+  assert.equal(again.ui.engine, "privasearch");
+  ui.changePreference("duckduckgo");
+  assert.equal(ui.ui.engine, "duckduckgo");
 });
 
-test("when PrivaSearch is not configured its option is disabled, not removed, and a remembered choice falls back to the existing engine", async () => {
+test("an unavailable PrivaSearch falls back without overwriting the saved account preference", async () => {
   const ui = await boot({ config: { enabled: false }, store: { "privaproxy.searchEngine": "privasearch" } });
-  const option = ui.pickers[0].children.find((o) => o.value === "privasearch");
-  assert.deepEqual([option.disabled, option.textContent, ui.ui.engine, ui.pickers[0].value], [true, "PrivaSearch (not configured)", "duckduckgo", "duckduckgo"]);
-  ui.ui.setEngine("privasearch"); assert.equal(ui.ui.engine, "duckduckgo"); // it cannot be selected
-  const failing = await boot({ config: undefined }); assert.equal(failing.ui.engine, "duckduckgo"); // an unreadable config also disables it
+  assert.equal(ui.ui.engine, "duckduckgo");
+  assert.equal(ui.storage.get("privaproxy.searchEngine"), "privasearch");
+  ui.changePreference("privasearch");
+  assert.equal(ui.ui.engine, "duckduckgo");
+  const failing = await boot({ config: undefined });
+  assert.equal(failing.ui.engine, "duckduckgo");
 });
 
 test("DuckDuckGo keeps its existing path: the phrase goes to the proxied browser and PrivaSearch is never called", async () => {
@@ -158,5 +160,5 @@ test("the frontend only ever calls this server's own /api/privasearch routes and
   assert.equal(/PRIVASEARCH_|authorization|bearer/i.test(SOURCE), false); // no setting name, no credential header
   assert.equal(/["'`]https?:\/\/(?!\$\{)/.test(SOURCE), false, "no absolute address is built in (the one template literal only re-prefixes what the person typed)"); // only same-origin /api/privasearch routes
   const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
-  assert.ok(html.includes('id="psEngine"') && html.includes('id="searchEnginePicker"') && html.includes('data-view="search"') && html.includes("/js/privasearch.js"));
+  assert.ok(!html.includes('id="psEngine"') && !html.includes('id="searchEnginePicker"') && html.includes('data-view="search"') && html.includes("/js/privasearch.js"));
 });

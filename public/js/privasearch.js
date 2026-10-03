@@ -1,7 +1,7 @@
 "use strict";
 // Search engine choice and the PrivaSearch results view.
 //
-// The dropdown (here and in the browser toolbar, kept in sync) picks the engine for typed searches. DuckDuckGo keeps its existing path: the
+// Account settings pick the engine for typed searches. DuckDuckGo keeps its existing path: the
 // phrase goes to the proxied browser exactly as before. PrivaSearch is queried through THIS server (window.PrivaPath(`/api/privasearch/search`)), which holds the
 // PrivaSearch address and credential; nothing in this file knows either. Results are plain text built with textContent (page text is untrusted),
 // and opening a result always goes through the proxied browser (`window.privaproxyBrowse`), never a direct navigation.
@@ -44,7 +44,6 @@
 
   const $ = (id) => document.getElementById(id);
   const form = $("psForm"), input = $("psInput"), status = $("psStatus"), list = $("psResults"), more = $("psMore"), view = $("view-search");
-  const pickers = [$("psEngine"), $("searchEnginePicker")].filter(Boolean);
 
   let engine = "duckduckgo", enabled = false, sequence = 0, polls = 0, pollTimer = null, current = null;
   const saved = () => { try { const v = window.PrivaStorage.getItem(ENGINE_KEY); return ENGINES.includes(v) ? v : null; } catch { return null; } };
@@ -52,7 +51,6 @@
 
   function setEngine(value, persist = true) {
     engine = ENGINES.includes(value) && (value !== "privasearch" || enabled) ? value : "duckduckgo";
-    for (const picker of pickers) picker.value = engine;
     if (persist) remember(engine);
   }
   function setStatus(message, kind) {
@@ -129,19 +127,17 @@
 
   form?.addEventListener("submit", (event) => { event.preventDefault(); run(input.value); });
   more?.addEventListener("click", () => { if (current) search(input.value.trim(), { offset: current.hits.length }); });
-  for (const picker of pickers) picker.addEventListener("change", () => setEngine(picker.value));
+  window.addEventListener("storage", event => {
+    if (event.key === ENGINE_KEY) setEngine(saved() || "duckduckgo", false);
+  });
 
-  // Whether PrivaSearch is configured decides if its option can be chosen; the option is disabled, never removed.
+  // Apply the saved account choice only when PrivaSearch is configured.
   async function init() {
     setEngine(saved() || "duckduckgo", false);
     try {
       const response = await fetch(window.PrivaPath("/api/privasearch/config"));
       enabled = response.ok && (await response.json()).enabled === true;
     } catch { enabled = false; }
-    for (const picker of pickers) {
-      const option = [...picker.children].find((o) => o.value === "privasearch");
-      if (option) { option.disabled = !enabled; option.textContent = enabled ? "PrivaSearch" : "PrivaSearch (not configured)"; }
-    }
     setEngine(saved() || "duckduckgo", false);
   }
 

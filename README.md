@@ -280,7 +280,7 @@ public/
   index.html               # single-page shell: Browser tab + YouTube tab
   css/style.css
   js/app.js                 # proxy picker, service worker registration, address bar
-  js/privasearch.js          # search-engine dropdown and the PrivaSearch results view
+  js/privasearch.js          # saved search engine and the PrivaSearch results view
   js/youtube.js              # search, custom player + shortcuts, queue, feeds
   js/ytpure.js               # DOM-free player logic (unit tested)
   uv/uv.config.js             # tells Ultraviolet's client where the bare server is
@@ -359,12 +359,12 @@ closed immediately. Currently three are configured:
 
 ## Search engines and PrivaSearch
 
-Typed searches use the search engine chosen in the **Search with** dropdown beside the address bar (or in the **Search** tab, which has the same dropdown). The choice is remembered in this browser.
+Typed searches use the search engine chosen in **Account settings → Search settings**. The choice is saved privately to your account and applies to both the browser address bar and the Search tab.
 
 - **DuckDuckGo** (the default, unchanged): the phrase opens DuckDuckGo's results page in the proxied browser, exactly as before.
 - **PrivaSearch** ([doopydoop364/privasearch](https://github.com/doopydoop364/privasearch)): an independent, self-hosted search engine that crawls through PrivaNet. Selecting it answers a typed search phrase (never an address) in the **Search** tab with PrivaSearch's results. Opening a result always loads it in the proxied browser, never by a direct navigation. If the index has little on the topic, PrivaSearch automatically starts crawling for the query and the page says so ("Expanding the PrivaSearch index for this query."); the page looks again a few times, four seconds apart, and then stops, so results appear as pages are indexed and nothing waits indefinitely.
 
-If PrivaSearch is not configured the option stays in the list, disabled and labelled "(not configured)". If PrivaSearch is down, the page shows "PrivaSearch is temporarily unavailable" and keeps any earlier results.
+If PrivaSearch is not configured its option stays disabled in account settings with an availability message. If PrivaSearch is down, the page shows "PrivaSearch is temporarily unavailable" and keeps any earlier results.
 
 ### Configuring PrivaSearch
 
