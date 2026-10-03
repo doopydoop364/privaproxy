@@ -121,11 +121,22 @@
   }
   async function request(path, name, timeout, signal) {
     const start = performance.now();
-    const res = await fetch(path, { cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]) });
-    if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? "Sign in again to check services." : `Check failed (HTTP ${res.status}).`);
-    const data = await res.json();
-    if (!validate(name, data)) throw new Error("The server returned an invalid status response.");
-    return { data, responseMs: Math.max(0, Math.round(performance.now() - start)) };
+    // Use AbortController directly: older browsers lack AbortSignal.any.
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal.addEventListener("abort", cancel, { once: true });
+    if (signal.aborted) cancel();
+    const timeoutId = setTimeout(cancel, timeout);
+    try {
+      const res = await fetch(path, { cache: "no-store", signal: controller.signal });
+      if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? "Sign in again to check services." : `Check failed (HTTP ${res.status}).`);
+      const data = await res.json();
+      if (!validate(name, data)) throw new Error("The server returned an invalid status response.");
+      return { data, responseMs: Math.max(0, Math.round(performance.now() - start)) };
+    } finally {
+      clearTimeout(timeoutId);
+      signal.removeEventListener("abort", cancel);
+    }
   }
   function clearTimer() { if (timer !== null) clearTimeout(timer); timer = null; }
   function schedule() {

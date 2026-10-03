@@ -8,7 +8,7 @@ const { makeEnv, tick } = require("./helpers/fakeDom");
 const IDS = ["view-status", "statusRefresh", "statusAuto", "statusInterval", "statusSummary", "statusUpdateState", "statusUpdated",
   "statusServer", "statusBackends", "statusYoutube", "statusLogout", "statusLogin", "statusEvents", "statusIssues", "statusClearEvents", "statusClearIssues"];
 const proxy = (overrides = {}) => ({ id: "primary", name: "Primary", online: true, latencyMs: 12, checkedAt: 1700000000000, ...overrides });
-function boot({ active = true, seed = {}, respond } = {}) {
+function boot({ active = true, seed = {}, respond, abortSignal = AbortSignal } = {}) {
   const calls = [], timers = new Map();
   let nextTimer = 0, observer;
   const env = makeEnv({ seed, respond: async () => ({ status: 404 }) });
@@ -21,7 +21,7 @@ function boot({ active = true, seed = {}, respond } = {}) {
   if (active) get("view-status").classList.add("is-active");
   env.sandbox.navigator = { onLine: true };
   env.sandbox.performance = { now: () => 100 };
-  env.sandbox.AbortSignal = AbortSignal;
+  env.sandbox.AbortSignal = abortSignal;
   env.sandbox.MutationObserver = class { constructor(fn) { observer = fn; } observe() {} };
   env.sandbox.setTimeout = (fn, ms) => { const id = ++nextTimer; timers.set(id, { fn, ms }); return id; };
   env.sandbox.clearTimeout = id => timers.delete(id);
@@ -133,7 +133,7 @@ test("Status aborts abandoned checks, suppresses their results, and waits before
   await tick();
   assert.equal(env.get("statusRefresh").disabled, true);
   env.show(false);
-  assert.ok(env.calls.every(call => call.options.signal.aborted));
+  assert.ok(env.calls.find(call => call.url.includes("/proxies")).options.signal.aborted, "the pending check is aborted");
   env.show(true);
   assert.equal(env.calls.length, 3, "aborted requests must settle before a new batch starts");
   finish(); await tick();
@@ -177,4 +177,13 @@ test("Status rejects malformed metadata without breaking the dashboard or its re
   assert.match(env.get("statusYoutube").textContent, /invalid status response/);
   assert.equal(env.timers.size, 1);
   assert.equal(env.get("statusSummary").dataset.state, "error");
+});
+
+
+test("Status checks work without AbortSignal.any or AbortSignal.timeout", async () => {
+  const env = boot({ abortSignal: {} });
+  await tick();
+  assert.equal(env.calls.length, 3);
+  assert.equal(env.get("statusSummary").dataset.state, "ok");
+  assert.equal(env.timers.size, 1, "request timeouts are cleaned up");
 });
