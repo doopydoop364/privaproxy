@@ -8,7 +8,8 @@
   const enginePicker = document.getElementById("accountSearchEngine");
   const configStatus = document.getElementById("searchConfigStatus");
   function syncEngine() {
-    enginePicker.value = window.PrivaStorage.getItem(engineKey) === "privasearch" ? "privasearch" : "duckduckgo";
+    const saved = window.PrivaStorage.getItem(engineKey);
+    enginePicker.value = [...enginePicker.options].some(option => option.value === saved) ? saved : "duckduckgo";
   }
   syncEngine();
   window.addEventListener("storage", event => { if (event.key === engineKey) syncEngine(); });

@@ -278,7 +278,7 @@ function normalizeUrl(raw) {
     }
   }
   // Treat it as a search query if it doesn't look like a URL.
-  return `https://duckduckgo.com/html/?q=${encodeURIComponent(trimmed)}`;
+  return globalThis.privasearchUi?.searchUrl(trimmed) || `https://duckduckgo.com/html/?q=${encodeURIComponent(trimmed)}`;
 }
 
 function hostnameOf(url) {
@@ -1026,7 +1026,7 @@ browseForm.addEventListener("submit", (e) => {
   navigateTab(activeTabId, urlInput.value);
 });
 
-// Hand-off for the Search view (public/js/privasearch.js): show a result, or a DuckDuckGo search, in the proxied browser. Always through the proxy.
+// Hand-off for the Search view (public/js/privasearch.js): show a result, or an external engine search, in the proxied browser. Always through the proxy.
 window.privaproxyBrowse = (target) => {
   document.querySelector('.tab[data-view="browser"]')?.click();
   if (!activeTabId) createTab(target);

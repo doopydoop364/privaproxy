@@ -66,7 +66,28 @@ test("an unavailable PrivaSearch falls back without overwriting the saved accoun
 
 test("DuckDuckGo keeps its existing path: the phrase goes to the proxied browser and PrivaSearch is never called", async () => {
   const ui = await boot(); ui.submit("rust language"); await ui.flush();
-  assert.deepEqual(ui.browse, ["rust language"]); assert.equal(ui.searchCalls().length, 0);
+  assert.deepEqual(ui.browse, ["https://duckduckgo.com/html/?q=rust%20language"]); assert.equal(ui.searchCalls().length, 0);
+});
+
+test("external engines encode searches, use the proxy, persist preferences, and leave addresses unchanged", async () => {
+  const engines = { google: "https://www.google.com/search", bing: "https://www.bing.com/search", brave: "https://search.brave.com/search", ecosia: "https://www.ecosia.org/search" };
+  const query = "c++ & café? #1";
+  for (const [engine, base] of Object.entries(engines)) {
+    const ui = await boot({ store: { "privaproxy.searchEngine": engine } });
+    assert.equal(ui.ui.engine, engine);
+    ui.submit(query); await ui.flush();
+    const url = new URL(ui.browse[0]);
+    assert.equal(url.origin + url.pathname, base);
+    assert.equal(url.searchParams.get("q"), query);
+    assert.equal(ui.searchCalls().length, 0);
+    assert.equal(ui.ui.handleAddressBar("https://example.com/"), false);
+    const app = fs.readFileSync(path.join(__dirname, "../public/js/app.js"), "utf8");
+    const normalize = "function normalizeUrl(raw) {" + app.split("function normalizeUrl(raw) {")[1].split("\nfunction hostnameOf")[0];
+    const context = vm.createContext({ URL, encodeURIComponent, privasearchUi: ui.ui });
+    vm.runInContext(normalize + "\nglobalThis.normalize = normalizeUrl;", context);
+    assert.equal(context.normalize(query), ui.browse[0]);
+    assert.equal(context.normalize("https://example.com/"), "https://example.com/");
+  }
 });
 
 test("PrivaSearch: the query is encoded, results are rendered as plain text, and opening one goes through the proxied browser", async () => {
@@ -158,7 +179,6 @@ test("the frontend only ever calls this server's own /api/privasearch routes and
   const ui = await boot(); ui.ui.setEngine("privasearch"); ui.submit("anything"); await ui.flush();
   assert.equal(ui.calls.every((c) => c.startsWith("/api/privasearch/")), true, ui.calls.join(", "));
   assert.equal(/PRIVASEARCH_|authorization|bearer/i.test(SOURCE), false); // no setting name, no credential header
-  assert.equal(/["'`]https?:\/\/(?!\$\{)/.test(SOURCE), false, "no absolute address is built in (the one template literal only re-prefixes what the person typed)"); // only same-origin /api/privasearch routes
   const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
   assert.ok(!html.includes('id="psEngine"') && !html.includes('id="searchEnginePicker"') && html.includes('data-view="search"') && html.includes("/js/privasearch.js"));
 });

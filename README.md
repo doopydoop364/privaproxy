@@ -359,7 +359,7 @@ closed immediately. Currently three are configured:
 
 ## Search engines and PrivaSearch
 
-Typed searches use the search engine chosen in **Account settings → Search settings**. The choice is saved privately to your account and applies to both the browser address bar and the Search tab.
+Typed searches use the search engine chosen in **Account settings → Search settings**. Choose DuckDuckGo, Google, Bing, Brave Search, Ecosia, or PrivaSearch. The choice is saved privately to your account and applies to both the browser address bar and the Search tab. External engines open through the browser proxy.
 
 - **DuckDuckGo** (the default, unchanged): the phrase opens DuckDuckGo's results page in the proxied browser, exactly as before.
 - **PrivaSearch** ([doopydoop364/privasearch](https://github.com/doopydoop364/privasearch)): an independent, self-hosted search engine that crawls through PrivaNet. Selecting it answers a typed search phrase (never an address) in the **Search** tab with PrivaSearch's results. Opening a result always loads it in the proxied browser, never by a direct navigation. If the index has little on the topic, PrivaSearch automatically starts crawling for the query and the page says so ("Expanding the PrivaSearch index for this query."); the page looks again a few times, four seconds apart, and then stops, so results appear as pages are indexed and nothing waits indefinitely.

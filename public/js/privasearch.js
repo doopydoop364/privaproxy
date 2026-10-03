@@ -7,7 +7,14 @@
 // and opening a result always goes through the proxied browser (`window.privaproxyBrowse`), never a direct navigation.
 (() => {
   const ENGINE_KEY = "privaproxy.searchEngine";
-  const ENGINES = ["duckduckgo", "privasearch"];
+  const SEARCH_URLS = Object.freeze({
+    duckduckgo: "https://duckduckgo.com/html/?q=",
+    google: "https://www.google.com/search?q=",
+    bing: "https://www.bing.com/search?q=",
+    brave: "https://search.brave.com/search?q=",
+    ecosia: "https://www.ecosia.org/search?q=",
+  });
+  const ENGINES = [...Object.keys(SEARCH_URLS), "privasearch"];
   const POLL_MS = 4000, MAX_POLLS = 8, PAGE = 10;
 
   /** True for what the address bar treats as a search phrase rather than an address (the same rule as normalizeUrl in app.js). */
@@ -110,11 +117,15 @@
     }
   }
 
+  function searchUrl(query) {
+    return `${SEARCH_URLS[engine] || SEARCH_URLS.duckduckgo}${encodeURIComponent(String(query).trim())}`;
+  }
+
   function run(query) {
     const q = String(query ?? "").trim().slice(0, 200);
     if (!q) return;
     if (engine === "privasearch") { input.value = q; list.replaceChildren(); more.hidden = true; search(q); }
-    else window.privaproxyBrowse?.(q); // the existing path: the proxied DuckDuckGo results page
+    else window.privaproxyBrowse?.(searchUrl(q)); // external engines open through the browser proxy
   }
 
   /** The browser address bar calls this; true means it handled the input (a search phrase with PrivaSearch selected). */
@@ -141,5 +152,5 @@
     setEngine(saved() || "duckduckgo", false);
   }
 
-  globalThis.privasearchUi = { handleAddressBar, isSearchPhrase, setEngine, run, get engine() { return engine; }, ready: init() };
+  globalThis.privasearchUi = { handleAddressBar, isSearchPhrase, setEngine, searchUrl, run, get engine() { return engine; }, ready: init() };
 })();
