@@ -1,4 +1,4 @@
-importScripts("/scramjet/scramjet.all.js");
+importScripts(new URL("scramjet.all.js", self.location.href).href);
 
 const { ScramjetServiceWorker } = $scramjetLoadWorker();
 const scramjet = new ScramjetServiceWorker();

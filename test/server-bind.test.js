@@ -16,6 +16,7 @@ function start(env = {}) {
   };
   const modules = {
     http: { createServer: () => server }, path, express, cors: () => {},
+    "node:fs": fs, "./paths": { basePath: "", htmlPaths: html => html },
     "./proxies/registry": { mountAll() {}, listWithStatus: () => [], startLatencyChecks: origin => checkOrigin = origin },
     "./youtube/routes": {},
     "./privasearch": { readConfig: () => ({ url: null }), createRouter: () => ({}) },

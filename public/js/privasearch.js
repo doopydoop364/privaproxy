@@ -2,7 +2,7 @@
 // Search engine choice and the PrivaSearch results view.
 //
 // The dropdown (here and in the browser toolbar, kept in sync) picks the engine for typed searches. DuckDuckGo keeps its existing path: the
-// phrase goes to the proxied browser exactly as before. PrivaSearch is queried through THIS server (`/api/privasearch/search`), which holds the
+// phrase goes to the proxied browser exactly as before. PrivaSearch is queried through THIS server (window.PrivaPath(`/api/privasearch/search`)), which holds the
 // PrivaSearch address and credential; nothing in this file knows either. Results are plain text built with textContent (page text is untrusted),
 // and opening a result always goes through the proxied browser (`window.privaproxyBrowse`), never a direct navigation.
 (() => {
@@ -83,7 +83,7 @@
 
   async function request(query, offset) {
     let response;
-    try { response = await fetch(`/api/privasearch/search?q=${encodeURIComponent(query)}&offset=${offset}&limit=${PAGE}`); }
+    try { response = await fetch(window.PrivaPath(`/api/privasearch/search?q=${encodeURIComponent(query)}&offset=${offset}&limit=${PAGE}`)); }
     catch { return { error: "UNAVAILABLE" }; }
     let body = null; try { body = await response.json(); } catch { /* not JSON */ }
     if (!response.ok || !body || !Array.isArray(body.hits)) return { error: (body && body.error) || "UNAVAILABLE" };
@@ -135,7 +135,7 @@
   async function init() {
     setEngine(saved() || "duckduckgo", false);
     try {
-      const response = await fetch("/api/privasearch/config");
+      const response = await fetch(window.PrivaPath("/api/privasearch/config"));
       enabled = response.ok && (await response.json()).enabled === true;
     } catch { enabled = false; }
     for (const picker of pickers) {

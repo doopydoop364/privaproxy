@@ -11,7 +11,7 @@
 const crypto = require("crypto");
 const { PlaylistError, validateUrl, fetchHls } = require("./hlsUpstream");
 
-const SEG_PREFIX = "/api/youtube/hls/seg/";
+const SEG_PREFIX = require("../paths").appPath("/api/youtube/hls/seg/");
 const TTL_MS = 6 * 60 * 60 * 1000; // YouTube manifest URLs live ~6h
 const MAX_ENTRIES = 60000; // a long video is ~1-2k segments per rendition
 const TOKEN_RE = /^[A-Za-z0-9_-]{24}$/;

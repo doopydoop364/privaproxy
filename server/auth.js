@@ -1,9 +1,10 @@
 "use strict";
 const crypto = require("node:crypto");
 const express = require("express");
+const { basePath, appPath, htmlPaths } = require("./paths");
 const { clientKey } = require("./client-key");
 const escape = value => String(value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const page = (title, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · PrivaProxy</title><style>body{font:1rem system-ui;background:#16191f;color:#eee;max-width:32rem;margin:8vh auto;padding:1rem}input,button{box-sizing:border-box;padding:.7rem;margin:.5rem 0;font:inherit}input{display:block;width:100%}button{cursor:pointer}a{color:#93baff}label{display:block}p{line-height:1.5}#message{white-space:pre-wrap}textarea{width:100%;box-sizing:border-box}</style></head><body><h1>${title}</h1>${body}</body></html>`;
+const page = (title, body) => htmlPaths(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · PrivaProxy</title><style>body{font:1rem system-ui;background:#16191f;color:#eee;max-width:32rem;margin:8vh auto;padding:1rem}input,button{box-sizing:border-box;padding:.7rem;margin:.5rem 0;font:inherit}input{display:block;width:100%}button{cursor:pointer}a{color:#93baff}label{display:block}p{line-height:1.5}#message{white-space:pre-wrap}textarea{width:100%;box-sizing:border-box}</style></head><body><h1>${title}</h1>${body}</body></html>`);
 function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts } = {}) {
   const enabled = !!accounts || typeof password === "string" && password.length > 0;
   const sessions = new Map(), bareTokens = new Map(), attempts = new Map(), profileWrites = new Map();
@@ -33,11 +34,11 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts } = {
   function authorized(req) { return !enabled || validOrigin(req) && !!session(req); }
   function setBareEndpoints(endpoints) { bareEndpoints = endpoints.filter(p => typeof p === "string" && /^\/[A-Za-z0-9_-]+\/$/.test(p)); }
   function bareEndpoint(req, endpoint) {
-    if (!enabled || !bareEndpoints.includes(endpoint)) return endpoint;
-    const s = session(req);
-    return s ? `${endpoint}_auth/${s.bareToken}/` : endpoint;
+    if (!bareEndpoints.includes(endpoint)) return endpoint;
+    const s = enabled ? session(req) : null;
+    return appPath(s ? `${endpoint}_auth/${s.bareToken}/` : endpoint);
   }
-  function internalBareEndpoint(endpoint) { return enabled && bareEndpoints.includes(endpoint) ? `${endpoint}_auth/${internalBareToken}/` : endpoint; }
+  function internalBareEndpoint(endpoint) { return bareEndpoints.includes(endpoint) ? appPath(enabled ? `${endpoint}_auth/${internalBareToken}/` : endpoint) : endpoint; }
   function rewriteBare(req) {
     if (!enabled || !validOrigin(req)) return false;
     for (const endpoint of bareEndpoints) {
@@ -64,7 +65,8 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts } = {
     const token = crypto.randomBytes(32).toString("hex"), bareToken = crypto.randomBytes(32).toString("hex");
     sessions.set(token, { expiry: now + 7 * 24 * 60 * 60_000, bareToken, user, csrf: crypto.randomBytes(32).toString("hex") });
     bareTokens.set(bareToken, token);
-    res.cookie(COOKIE, token, { httpOnly: true, sameSite: "strict", secure: !!secureRequest(req), path: "/", maxAge: 7 * 24 * 60 * 60_000 });
+    if (basePath) res.clearCookie(COOKIE, { path: "/", sameSite: "strict", secure: !!secureRequest(req) });
+    res.cookie(COOKIE, token, { httpOnly: true, sameSite: "strict", secure: !!secureRequest(req), path: basePath || "/", maxAge: 7 * 24 * 60 * 60_000 });
   }
   function limited(req, res) {
     const ip = clientKey(req), now = Date.now();
@@ -79,7 +81,10 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts } = {
     if (csrf && req.headers["x-csrf-token"] !== session(req)?.csrf) { res.status(403).json({ message: "Reload the page before trying again." }); return false; }
     return true;
   }
-  function clearCookie(req, res) { res.clearCookie(COOKIE, { path: "/", sameSite: "strict", secure: !!secureRequest(req) }); }
+  function clearCookie(req, res) {
+    res.clearCookie(COOKIE, { path: basePath || "/", sameSite: "strict", secure: !!secureRequest(req) });
+    if (basePath) res.clearCookie(COOKIE, { path: "/", sameSite: "strict", secure: !!secureRequest(req) });
+  }
   function mount(app) {
     // No authenticated page or personal response may be cached across accounts.
     if (enabled) app.use((_req, res, next) => { res.set({ "Cache-Control": "no-store", "Referrer-Policy": "strict-origin", "X-Content-Type-Options": "nosniff" }); next(); });
@@ -95,7 +100,7 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts } = {
           if (!correct) return res.status(401).type("html").send(page("Sign in failed", '<p>Invalid username or password.</p><a href="/login">Try again</a>'));
           // Preserve legacy behavior while bounding successful account login traffic too.
           if (!accounts) attempts.delete(clientKey(req));
-          createSession(req, res, user); res.redirect(303, "/");
+          createSession(req, res, user); res.redirect(303, appPath("/"));
         } catch (e) { next(e); }
       });
     }
@@ -110,7 +115,7 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts } = {
         try {
           if (req.body?.password !== req.body?.confirmPassword) return res.status(400).send("Passwords do not match. Go back and try again.");
           const user = await accounts.register(req.body?.username, req.body?.password, req.body?.invite);
-          createSession(req, res, user); res.redirect(303, "/");
+          createSession(req, res, user); res.redirect(303, appPath("/"));
         } catch (e) { next(e); }
       });
     }
@@ -120,7 +125,7 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts } = {
         if (!safeMutation(req, res)) return;
         if (accounts && req.body?.csrf !== session(req)?.csrf && req.headers["x-csrf-token"] !== session(req)?.csrf) return res.sendStatus(403);
         revoke(sessionToken(req)); clearCookie(req, res);
-        res.redirect(303, "/login");
+        res.redirect(303, appPath("/login"));
       });
       app.use((req, res, next) => {
         // Worker imports can omit cookies. These paths serve only public runtime
@@ -128,7 +133,7 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts } = {
         const publicAsset = /^(?:GET|HEAD)$/.test(req.method) &&
           /^\/(?:css|js|uv|scramjet|baremux|baremod|vendor)\/[^?]*\.(?:js|mjs|css|wasm|map)$/.test(req.path);
         if (publicAsset || rewriteBare(req) || authorized(req)) return next();
-        if (req.method === "GET" && !req.path.startsWith("/api/") && !req.path.startsWith("/bare")) return res.redirect(303, "/login");
+        if (req.method === "GET" && !req.path.startsWith("/api/") && !req.path.startsWith("/bare")) return res.redirect(303, appPath("/login"));
         res.status(401).json({ error: "unauthorized", message: "Sign in first." });
       });
     }
@@ -137,7 +142,7 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts } = {
       res.set({ "Cache-Control": "no-store", "Cross-Origin-Resource-Policy": "same-origin" }).type("application/javascript").send(`window.PrivaAccountBootstrap=${JSON.stringify(s ? { enabled: true, user: s.user, csrf: s.csrf, data: accounts.profile(s.user.id) } : { enabled: false }).replace(/</g, "\\u003c")};`);
     });
     if (!accounts) return;
-    app.get("/account", (_req, res) => res.type("html").send(page("Your account", '<p id="identity"></p><p>Your settings, watch history, subscriptions, saved lists, and recommendations are private to your account and saved on this server.</p><a href="/privaproxy/">Back to PrivaProxy</a><h2>Change password</h2><form id="passwordForm"><label>Current password<input name="currentPassword" type="password" required maxlength="256" autocomplete="current-password"></label><label>New password<input name="newPassword" type="password" required minlength="12" maxlength="256" autocomplete="new-password"></label><label>Confirm new password<input name="confirmPassword" type="password" required minlength="12" maxlength="256" autocomplete="new-password"></label><button>Change password</button></form><section id="invites" hidden><h2>Invite someone</h2><p>Each invitation can be used once and expires after 24 hours.</p><button id="createInvite">Create signup link</button><p><input id="inviteLink" readonly aria-label="Signup link" hidden></p></section><p id="message" role="status"></p><form method="post" action="/logout" id="accountLogout"><button>Sign out</button></form><script src="/api/account/bootstrap.js"></script><script src="/js/account-page.js"></script>')));
+    app.get("/account", (_req, res) => res.type("html").send(page("Your account", '<p id="identity"></p><p>Your settings, watch history, subscriptions, saved lists, and recommendations are private to your account and saved on this server.</p><a href="/">Back to PrivaProxy</a><h2>Change password</h2><form id="passwordForm"><label>Current password<input name="currentPassword" type="password" required maxlength="256" autocomplete="current-password"></label><label>New password<input name="newPassword" type="password" required minlength="12" maxlength="256" autocomplete="new-password"></label><label>Confirm new password<input name="confirmPassword" type="password" required minlength="12" maxlength="256" autocomplete="new-password"></label><button>Change password</button></form><section id="invites" hidden><h2>Invite someone</h2><p>Each invitation can be used once and expires after 24 hours.</p><button id="createInvite">Create signup link</button><p><input id="inviteLink" readonly aria-label="Signup link" hidden></p></section><p id="message" role="status"></p><form method="post" action="/logout" id="accountLogout"><button>Sign out</button></form><script src="/api/account/bootstrap.js"></script><script src="/js/account-page.js"></script>')));
     app.get("/api/account/profile", (req, res) => res.json({ user: session(req).user, data: accounts.profile(session(req).user.id) }));
     app.patch("/api/account/profile", express.json({ limit: "1100kb" }), (req, res, next) => {
       if (!safeMutation(req, res, true)) return;
@@ -153,7 +158,7 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts } = {
     app.post("/api/account/invites", express.json({ limit: "1kb" }), (req, res, next) => {
       if (!safeMutation(req, res, true)) return;
       if (!session(req).user.admin) return res.sendStatus(403);
-      try { const i = accounts.invite(); res.status(201).json({ path: `/register?invite=${i.token}`, expiresAt: i.expiry }); } catch (e) { next(e); }
+      try { const i = accounts.invite(); res.status(201).json({ path: appPath(`/register?invite=${i.token}`), expiresAt: i.expiry }); } catch (e) { next(e); }
     });
     app.post("/api/account/password", express.json({ limit: "3kb" }), async (req, res, next) => {
       if (!safeMutation(req, res, true) || limited(req, res)) return;

@@ -1,5 +1,7 @@
 const http = require("http");
 const path = require("path");
+const fs = require("node:fs");
+const { basePath, htmlPaths } = require("./paths");
 const express = require("express");
 const cors = require("cors");
 
@@ -11,7 +13,17 @@ const auth = require("./auth").createAuth(undefined, { accounts });
 auth.setBareEndpoints(proxyRegistry.listWithStatus().map((entry) => entry.bareEndpoint));
 
 const app = express();
-const server = http.createServer(app);
+const site = express();
+if (basePath) {
+  site.use(basePath, app);
+  site.get("/", (_req, res) => res.redirect(302, basePath));
+} else site.use(app);
+const server = http.createServer(site);
+// Express strips the mount path for HTTP; upgrades need the same treatment.
+if (basePath) server.prependListener("upgrade", (req, socket) => {
+  if (!req.url.startsWith(basePath + "/")) { socket.destroy(); return; }
+  req.url = req.url.slice(basePath.length);
+});
 
 auth.mount(app);
 if (!auth.enabled) app.use(cors());
@@ -20,9 +32,9 @@ if (!auth.enabled) app.use(cors());
 app.get("/api/auth/status", (_req, res) => res.json({ enabled: auth.enabled }));
 app.get("/api/proxies", (req, res) => {
   if (auth.enabled) res.set("Cache-Control", "no-store");
-  res.json(proxyRegistry.listWithStatus().map((entry) => auth.enabled ? {
+  res.json(proxyRegistry.listWithStatus().map(entry => ({
     ...entry, bareEndpoint: auth.bareEndpoint(req, entry.bareEndpoint),
-  } : entry));
+  })));
 });
 
 app.use("/api/youtube", youtubeRoutes);
@@ -40,7 +52,8 @@ proxyRegistry.mountAll(app, server, auth);
 app.use("/vendor/hls/", express.static(path.dirname(require.resolve("hls.js"))));
 
 // --- Static frontend ---
-app.use(express.static(path.join(__dirname, "../public")));
+app.get(["/", "/index.html"], (_req, res) => res.type("html").send(htmlPaths(fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8"))));
+app.use(express.static(path.join(__dirname, "../public"), { index: false }));
 
 // Send actionable errors without exposing stack traces or private database paths.
 app.use((err, _req, res, _next) => {

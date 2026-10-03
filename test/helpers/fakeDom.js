@@ -181,6 +181,7 @@ function makeEnv({ respond, seed = {} }) {
     Hls: undefined,
   };
   El.documentListeners = listeners;
+  sandbox.PrivaPath = path => path;
   sandbox.PrivaStorage = sandbox.localStorage;
   sandbox.window = sandbox;
   sandbox.window.addEventListener = (t, f) => (listeners[t] ||= []).push(f);

@@ -16,7 +16,7 @@
   function expired() {
     stopped = true; pending.clear(); clearTimeout(timer);
     status("Your account session changed. Sign in again.");
-    location.replace("/login");
+    location.replace(window.PrivaPath("/login"));
   }
   async function request(url, options = {}) {
     const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 15000);
@@ -37,7 +37,7 @@
     status("Saving…");
     running = (async () => {
       try {
-        const res = await request("/api/account/profile", { method: "PATCH", headers: { "Content-Type": "application/json", "X-CSRF-Token": boot.csrf, "X-Account-Id": boot.user.id }, body: JSON.stringify({ changes: Object.fromEntries(batch) }) });
+        const res = await request(window.PrivaPath("/api/account/profile"), { method: "PATCH", headers: { "Content-Type": "application/json", "X-CSRF-Token": boot.csrf, "X-Account-Id": boot.user.id }, body: JSON.stringify({ changes: Object.fromEntries(batch) }) });
         if ([401, 403, 409].includes(res.status)) { expired(); return false; }
         if (!res.ok) {
           const body = await res.json().catch(() => null);
@@ -86,7 +86,7 @@
   async function refresh() {
     if (stopped || running || pending.size || document.hidden) return;
     try {
-      const res = await request("/api/account/profile");
+      const res = await request(window.PrivaPath("/api/account/profile"));
       if (res.status === 401) return expired();
       if (!res.ok) return;
       const body = await res.json();
@@ -109,7 +109,7 @@
       link.setAttribute("aria-label", `Manage account for ${boot.user.username}`);
     }
     status("Saved to your account");
-    for (const form of document.querySelectorAll('form[action="/logout"]')) {
+    for (const form of document.querySelectorAll(`form[action="${window.PrivaBasePath || ""}/logout"]`)) {
       const input = document.createElement("input"); input.type = "hidden"; input.name = "csrf"; input.value = boot.csrf; form.appendChild(input);
       form.addEventListener("submit", async event => { event.preventDefault(); if (await flush()) { stopped = true; form.submit(); } });
     }

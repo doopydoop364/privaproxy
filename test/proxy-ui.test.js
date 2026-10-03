@@ -13,6 +13,7 @@ async function boot({ abortSignal = AbortSignal, transport, timers } = {}) {
   const calls = [];
   const context = vm.createContext({
     document: { querySelectorAll: () => [], getElementById: id => elements.get(id), createElement: tag => new El(tag) },
+    window: { PrivaPath: path => path },
     location: { origin: "http://localhost:3000" }, URL, AbortSignal: abortSignal, AbortController,
     setTimeout: timers ? (fn, ms) => { const id = {}; timers.set(id, { fn, ms }); return id; } : setTimeout,
     clearTimeout: timers ? id => timers.delete(id) : clearTimeout, setInterval() {},
@@ -23,7 +24,7 @@ async function boot({ abortSignal = AbortSignal, transport, timers } = {}) {
     },
   });
   const source = fs.readFileSync(path.join(__dirname, "../public/js/app.js"), "utf8")
-    .replace(/^import[^\n]*\n/, "").split("// Registration can resolve")[0];
+    .replace(/^const \{ BareMuxConnection \} = await import[^\n]*\n/, "").split("// Registration can resolve")[0];
   vm.runInContext(source + "\nglobalThis.api = { switchToProxy, refreshProxies, fetchProxies, transportReady };", context);
   await tick();
   calls.length = 0;

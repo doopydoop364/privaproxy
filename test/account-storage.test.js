@@ -6,7 +6,7 @@ function boot({ data = {}, enabled = true, bootstrap = true, respond = async () 
   let next = 0, replaced;
   const local = { getItem: () => "SHARED PRIVATE DATA", setItem() { throw new Error("must not use localStorage"); } };
   const message = { textContent: "" };
-  const sandbox = { console, Map, Object, String, Error, Event, AbortController, Promise, JSON,
+  const sandbox = { PrivaPath: path => path, console, Map, Object, String, Error, Event, AbortController, Promise, JSON,
     localStorage: local, document: { hidden: false, getElementById: id => id === "accountSync" ? message : null, querySelectorAll: () => [] },
     location: { replace: url => { replaced = url; } },
     setTimeout: (fn, ms) => { const id = ++next; timers.set(id, { fn, ms }); return id; }, clearTimeout: id => timers.delete(id),

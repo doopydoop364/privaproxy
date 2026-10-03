@@ -151,7 +151,7 @@
     job = run;
     overview();
     run.promise = (async () => {
-      const checks = [["server", "/api/auth/status", 5000], ["proxies", "/api/proxies", 10000], ["youtube", "/api/youtube/status", 12000]];
+      const checks = [["server", window.PrivaPath("/api/auth/status"), 5000], ["proxies", window.PrivaPath("/api/proxies"), 10000], ["youtube", window.PrivaPath("/api/youtube/status"), 12000]];
       const results = await Promise.allSettled(checks.map(([name, path, timeout]) => request(path, name, timeout, run.controller.signal)));
       if (run.controller.signal.aborted || !visible()) return;
       lastAttempt = Date.now();

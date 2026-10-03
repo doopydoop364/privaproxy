@@ -1,4 +1,4 @@
-import { BareMuxConnection } from "/baremux/index.mjs";
+const { BareMuxConnection } = await import(window.PrivaPath("/baremux/index.mjs"));
 
 // ---------- Tab switching ----------
 document.querySelectorAll(".tab").forEach((tab) => {
@@ -42,8 +42,8 @@ async function fetchProxies() {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
   try {
-    const res = await fetch("/api/proxies", { signal: controller.signal, cache: "no-store" });
-    if (res.status === 401) { location.replace("/login"); throw new Error("Sign in again to use the proxy."); }
+    const res = await fetch(window.PrivaPath("/api/proxies"), { signal: controller.signal, cache: "no-store" });
+    if (res.status === 401) { location.replace(window.PrivaPath("/login")); throw new Error("Sign in again to use the proxy."); }
     if (!res.ok) throw new Error(`Proxy list returned ${res.status}.`);
     const proxies = await res.json();
     if (!Array.isArray(proxies)) throw new Error("Invalid proxy list.");
@@ -111,7 +111,7 @@ function switchToProxy(proxy) {
     let timer;
     try {
       await Promise.race([
-        bareMuxConnection.setTransport("/baremod/index.mjs", [new URL(proxy.bareEndpoint, location.origin).href]),
+        bareMuxConnection.setTransport(window.PrivaPath("/baremod/index.mjs"), [new URL(proxy.bareEndpoint, location.origin).href]),
         new Promise((_resolve, reject) => { timer = setTimeout(() => {
           // Do not switch again while a timed-out worker operation is still alive.
           transportStalled = true;
@@ -147,7 +147,7 @@ proxyPicker.addEventListener("change", () => refreshProxies());
 document.getElementById("proxyRetry")?.addEventListener("click", () => location.reload());
 
 async function setupProxy() {
-  bareMuxConnection = new BareMuxConnection("/baremux/worker.js");
+  bareMuxConnection = new BareMuxConnection(window.PrivaPath("/baremux/worker.js"));
   // A temporary API/transport failure during startup should recover without
   // requiring a page reload. Engine registration still awaits this setup.
   proxyMessage("Connecting…");
@@ -203,7 +203,7 @@ uvOption.textContent = "Ultraviolet (loading…)";
 const uvReady = (async () => {
   try {
     if (!await transportReady) throw new Error("Proxy transport is unavailable.");
-    await registerWorker("/uv/sw.js", __uv$config.prefix);
+    await registerWorker(window.PrivaPath("/uv/sw.js"), __uv$config.prefix);
     uvOption.disabled = false;
     uvOption.textContent = "Ultraviolet";
     return true;
@@ -230,16 +230,16 @@ async function setupScramjet() {
     if (!await transportReady) throw new Error("Proxy transport is unavailable.");
     const { ScramjetController } = $scramjetLoadController();
     scramjetController = new ScramjetController({
-      prefix: "/scramjet/service/",
+      prefix: window.PrivaPath("/scramjet/service/"),
       files: {
-        wasm: "/scramjet/scramjet.wasm.wasm",
-        all: "/scramjet/scramjet.all.js",
-        sync: "/scramjet/scramjet.sync.js",
+        wasm: window.PrivaPath("/scramjet/scramjet.wasm.wasm"),
+        all: window.PrivaPath("/scramjet/scramjet.all.js"),
+        sync: window.PrivaPath("/scramjet/scramjet.sync.js"),
       },
     });
     await scramjetController.init();
 
-    await registerWorker("/scramjet/sw.js", "/scramjet/service/");
+    await registerWorker(window.PrivaPath("/scramjet/sw.js"), window.PrivaPath("/scramjet/service/"));
     scramjetOption.disabled = false;
     scramjetOption.textContent = "Scramjet";
     return true;

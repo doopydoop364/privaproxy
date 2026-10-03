@@ -20,6 +20,7 @@
 //   YTDLP_QUEUE_TIMEOUT_MS max time spent waiting          (default 10000)
 
 const { spawn } = require("child_process");
+const { appPath } = require("../paths");
 const { scope, createWork, subscribe } = require("./work");
 const { cancelBody, readCapped } = require("./upstream");
 
@@ -262,7 +263,7 @@ const playlistMemo = makeMemo(LIST_TTL_MS, 100);
 
 // ---------- public API ----------
 
-const thumbFor = (id) => `/api/youtube/thumbnail/${id}/mqdefault.jpg`;
+const thumbFor = (id) => appPath(`/api/youtube/thumbnail/${id}/mqdefault.jpg`);
 
 function normalizeEntry(e) {
   if (!e || typeof e.id !== "string" || !ID_RE.test(e.id)) return null;
@@ -640,7 +641,7 @@ async function flatPage(url, p, size, opts) {
 
 // ---------- channel images (served through our own route) ----------
 
-const channelImagePath = (id, kind) => `/api/youtube/channel-image/${id}/${kind}`;
+const channelImagePath = (id, kind) => appPath(`/api/youtube/channel-image/${id}/${kind}`);
 const artCache = new Map(); // channel id -> { avatar, banner } (validated upstream URLs, server-side only)
 function rememberArt(id, art) {
   artCache.delete(id);

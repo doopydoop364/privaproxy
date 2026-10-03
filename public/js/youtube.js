@@ -372,9 +372,9 @@
     resetFeed(feed, {
       fetchPage:
         algo === "complex" ? complexFetcher(seeds, subscriptions, query) : algo === "balanced"
-          ? (page) => api(`/api/youtube/home?seeds=${seedParam}&page=${page}`)
+          ? (page) => api(window.PrivaPath(`/api/youtube/home?seeds=${seedParam}&page=${page}`))
           : async (page) => {
-              const data = await api(`/api/youtube/home?seeds=${seedParam}&page=${page}&group=1`);
+              const data = await api(window.PrivaPath(`/api/youtube/home?seeds=${seedParam}&page=${page}&group=1`));
               return { results: window.YtPure.applyHomeAlgorithm(algo, data.groups), hasMore: data.hasMore };
             },
       exclude: (item) => watched.has(item.id),
@@ -481,9 +481,9 @@
   function complexFetcher(seeds, subscriptions, query) {
     const generation = feeds.home.gen + 1; // resetFeed installs this fetcher next.
     const sources = [];
-    if (seeds.length) sources.push({ path: `/api/youtube/home?seeds=${seeds.join(",")}&group=1`, source: "related" });
-    if (subscriptions.length) sources.push({ path: `/api/youtube/subscriptions?channels=${subscriptions.map(c => c.id).join(",")}`, source: "subscriptions" });
-    if (query) sources.push({ path: `/api/youtube/search?q=${encodeURIComponent(query)}&limit=12`, source: "topic" });
+    if (seeds.length) sources.push({ path: window.PrivaPath(`/api/youtube/home?seeds=${seeds.join(",")}&group=1`), source: "related" });
+    if (subscriptions.length) sources.push({ path: window.PrivaPath(`/api/youtube/subscriptions?channels=${subscriptions.map(c => c.id).join(",")}`), source: "subscriptions" });
+    if (query) sources.push({ path: window.PrivaPath(`/api/youtube/search?q=${encodeURIComponent(query)}&limit=12`), source: "topic" });
     let discoveryChecked = false;
     return async page => {
       const active = sources.filter(s => !s.done);
@@ -505,7 +505,7 @@
         const creator = rec.rankComplex(groups, { history: readHistory(), state, subscriptions: readSubs() })
           .find(i => /^UC[A-Za-z0-9_-]{22}$/.test(i.channelId || "") && !known.has(i.channelId));
         if (creator) {
-          const source = { path: `/api/youtube/channel/${creator.channelId}?limit=20`, source: "discovery" };
+          const source = { path: window.PrivaPath(`/api/youtube/channel/${creator.channelId}?limit=20`), source: "discovery" };
           try {
             const data = await api(`${source.path}&page=1`);
             source.done = !data.hasMore;
@@ -527,7 +527,7 @@
     const id = feed.videoId;
     if (!id) return;
     resetFeed(feed, {
-      fetchPage: (page) => api(`/api/youtube/related/${encodeURIComponent(id)}?page=${page}`),
+      fetchPage: (page) => api(window.PrivaPath(`/api/youtube/related/${encodeURIComponent(id)}?page=${page}`)),
       exclude: (item) => item.id === id,
       emptyText: "No related videos found.",
     });
@@ -667,7 +667,7 @@
       return;
     }
     resetFeed(feed, {
-      fetchPage: (page) => api(`/api/youtube/subscriptions?channels=${use.map((c) => encodeURIComponent(c.id)).join(",")}&page=${page}`),
+      fetchPage: (page) => api(window.PrivaPath(`/api/youtube/subscriptions?channels=${use.map((c) => encodeURIComponent(c.id)).join(",")}&page=${page}`)),
       emptyText: "No videos from your subscriptions right now.",
       autoload: false,
     });
@@ -724,7 +724,7 @@
     let headDone = false;
     resetFeed(feed, {
       fetchPage: async (page) => {
-        const data = await api(`/api/youtube/channel/${encodeURIComponent(id)}?page=${page}`);
+        const data = await api(window.PrivaPath(`/api/youtube/channel/${encodeURIComponent(id)}?page=${page}`));
         if (gen === feed.gen && !headDone && data.channel) {
           headDone = true;
           rememberChannel(data.channel);
@@ -746,7 +746,7 @@
     let headDone = false;
     resetFeed(feed, {
       fetchPage: async (page) => {
-        const data = await api(`/api/youtube/playlist/${encodeURIComponent(id)}?page=${page}`);
+        const data = await api(window.PrivaPath(`/api/youtube/playlist/${encodeURIComponent(id)}?page=${page}`));
         if (gen === feed.gen && !headDone && data.playlist) {
           headDone = true;
           const t = data.playlist.title || "Playlist";
@@ -968,7 +968,7 @@
     tab.hidden = false;
     tab.title = `Results for “${q}”`;
     resetFeed(feeds.results, {
-      fetchPage: (page) => api(`/api/youtube/search?q=${encodeURIComponent(q)}&page=${page}`),
+      fetchPage: (page) => api(window.PrivaPath(`/api/youtube/search?q=${encodeURIComponent(q)}&page=${page}`)),
       emptyText: "No results.",
     });
     showFeed("results");
@@ -1030,7 +1030,7 @@
     while (dateQueue.length && dateRequests < 2) {
       const batch = dateQueue.splice(0, 10);
       dateRequests++;
-      api(`/api/youtube/dates?ids=${batch.map(encodeURIComponent).join(",")}`)
+      api(window.PrivaPath(`/api/youtube/dates?ids=${batch.map(encodeURIComponent).join(",")}`))
         .then((data) => {
           for (const [id, ts] of Object.entries((data && data.dates) || {})) {
             if (!Number.isFinite(ts)) continue;
@@ -1308,7 +1308,7 @@
 
     let info;
     try {
-      info = await api(`/api/youtube/video/${encodeURIComponent(entry.id)}`, { signal: request.signal });
+      info = await api(window.PrivaPath(`/api/youtube/video/${encodeURIComponent(entry.id)}`), { signal: request.signal });
     } catch (err) {
       if (token !== playToken) return;
       setBuffering(false);
@@ -1378,7 +1378,7 @@
   // Not the old "ytHeight" key: that only ever held combined-stream heights (about 360),
   // which would have kept upgraders on 360p and hidden the higher separate-audio qualities.
   const QUALITY_KEY = "ytQuality";
-  const streamUrl = (id, f) => `/api/youtube/stream/${encodeURIComponent(id)}?f=${encodeURIComponent(f)}`;
+  const streamUrl = (id, f) => window.PrivaPath(`/api/youtube/stream/${encodeURIComponent(id)}?f=${encodeURIComponent(f)}`);
 
   function stopAudio() {
     adaptiveActive = false;
@@ -1551,7 +1551,7 @@
     });
     h.on(Hls.Events.ERROR, (_e, data) => handleHlsError(h, data));
 
-    h.loadSource(`/api/youtube/hls/${encodeURIComponent(id)}/master.m3u8`);
+    h.loadSource(window.PrivaPath(`/api/youtube/hls/${encodeURIComponent(id)}/master.m3u8`));
     h.attachMedia(video);
   }
 
@@ -1685,7 +1685,7 @@
     };
     if (apply()) return;
     try {
-      const data = await api(`/api/youtube/channel/${encodeURIComponent(channelId)}?page=1`);
+      const data = await api(window.PrivaPath(`/api/youtube/channel/${encodeURIComponent(channelId)}?page=1`));
       if (data.channel) {
         rememberChannel(data.channel);
         // keep an existing subscription's stored icon in step
@@ -1786,7 +1786,7 @@
     track.kind = "subtitles";
     track.label = captionSel.selectedOptions[0].textContent;
     track.srclang = lang.slice(0, 20);
-    track.src = `/api/youtube/captions/${encodeURIComponent(current.entry.id)}/${encodeURIComponent(lang)}.vtt`;
+    track.src = window.PrivaPath(`/api/youtube/captions/${encodeURIComponent(current.entry.id)}/${encodeURIComponent(lang)}.vtt`);
     track.default = true;
     video.appendChild(track);
     track.addEventListener("load", () => {
@@ -1899,7 +1899,7 @@
     current.segments = [];
     if (!sponsorBox.checked) return;
     try {
-      const data = await api(`/api/youtube/sponsorblock/${encodeURIComponent(id)}`);
+      const data = await api(window.PrivaPath(`/api/youtube/sponsorblock/${encodeURIComponent(id)}`));
       if (token === playToken && Array.isArray(data.segments)) current.segments = data.segments;
     } catch {
       /* SponsorBlock is optional; playback never depends on it */
@@ -2364,7 +2364,7 @@
   // Tell the user up front if yt-dlp is missing, instead of on their first search.
   (async () => {
     try {
-      await api("/api/youtube/status");
+      await api(window.PrivaPath("/api/youtube/status"));
     } catch (err) {
       if (err.code === "not_installed") showBanner(`${err.message} Then reload this page.`);
     }

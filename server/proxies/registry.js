@@ -19,7 +19,7 @@ function mountAll(app, server, auth) {
 // needs the server's own origin to test against itself over loopback).
 function startLatencyChecks(origin, auth) {
   const entries = providers.flatMap(provider => provider.bareServers || []);
-  latency.start(auth?.enabled ? entries.map(entry => ({
+  latency.start(auth ? entries.map(entry => ({
     ...entry, bareEndpoint: auth.internalBareEndpoint(entry.bareEndpoint),
   })) : entries, origin);
 }

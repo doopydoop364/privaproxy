@@ -2,10 +2,10 @@
 // youtube.js so they can be unit tested with `npm test` (node --test) and reused as-is
 // in the browser (they attach to window.YtPure there).
 (function (root, factory) {
-  const api = factory();
+  const api = factory(root.PrivaPath || (path => path));
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.YtPure = api;
-})(typeof self !== "undefined" ? self : this, function () {
+})(typeof self !== "undefined" ? self : this, function (appPath) {
   "use strict";
 
   const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
@@ -64,13 +64,15 @@
   const OLD_THUMB_RE = /^https:\/\/i\.ytimg\.com\/vi\/([A-Za-z0-9_-]{11})\/(mqdefault|hqdefault|maxresdefault)\.jpg$/;
   const CHANNEL_IMAGE_RE = /^\/api\/youtube\/channel-image\/UC[A-Za-z0-9_-]{22}\/(avatar|banner)$/;
   const thumbnailPath = (id, size = "mqdefault") => VIDEO_ID_RE.test(id || "") && ["mqdefault", "hqdefault", "maxresdefault"].includes(size)
-    ? `/api/youtube/thumbnail/${id}/${size}.jpg` : "";
+    ? appPath(`/api/youtube/thumbnail/${id}/${size}.jpg`) : "";
   const safeImageUrl = (url) => {
-    if (THUMB_RE.test(url || "") || CHANNEL_IMAGE_RE.test(url || "")) return url;
+    const prefix = appPath("/");
+    const local = prefix !== "/" && typeof url === "string" && url.startsWith(prefix + "/") ? url.slice(prefix.length) : url;
+    if (THUMB_RE.test(local || "") || CHANNEL_IMAGE_RE.test(local || "")) return appPath(local);
     const old = OLD_THUMB_RE.exec(url || "");
     return old ? thumbnailPath(old[1], old[2]) : "";
   };
-  const channelImagePath = (id, kind) => (CHANNEL_ID_RE.test(id || "") ? `/api/youtube/channel-image/${id}/${kind}` : "");
+  const channelImagePath = (id, kind) => (CHANNEL_ID_RE.test(id || "") ? appPath(`/api/youtube/channel-image/${id}/${kind}`) : "");
 
   // ---------- subtitle appearance ----------
 

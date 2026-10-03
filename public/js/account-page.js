@@ -1,7 +1,7 @@
 "use strict";
 (() => {
   const boot = window.PrivaAccountBootstrap;
-  if (!boot?.enabled) { location.replace("/login"); return; }
+  if (!boot?.enabled) { location.replace(window.PrivaPath("/login")); return; }
   const message = document.getElementById("message");
   document.getElementById("identity").textContent = `Signed in as ${boot.user.username}${boot.user.admin ? " (administrator)" : ""}`;
   const logout = document.getElementById("accountLogout"), csrf = document.createElement("input");
@@ -18,7 +18,7 @@
     const fields = new FormData(form);
     if (fields.get("newPassword") !== fields.get("confirmPassword")) { message.textContent = "New passwords do not match."; return; }
     button.disabled = true;
-    try { await post("/api/account/password", { currentPassword: fields.get("currentPassword"), newPassword: fields.get("newPassword") }); location.replace("/login"); }
+    try { await post(window.PrivaPath("/api/account/password"), { currentPassword: fields.get("currentPassword"), newPassword: fields.get("newPassword") }); location.replace(window.PrivaPath("/login")); }
     catch (e) { message.textContent = e.message; }
     finally { button.disabled = false; }
   });
@@ -26,7 +26,7 @@
   document.getElementById("createInvite").addEventListener("click", async event => {
     const button = event.currentTarget; button.disabled = true;
     try {
-      const data = await post("/api/account/invites", {}), input = document.getElementById("inviteLink");
+      const data = await post(window.PrivaPath("/api/account/invites"), {}), input = document.getElementById("inviteLink");
       input.value = new URL(data.path, location.origin).href; input.hidden = false; input.select();
       message.textContent = `Share this link with one person. It expires ${new Date(data.expiresAt).toLocaleString()}.`;
     } catch (e) { message.textContent = e.message; }

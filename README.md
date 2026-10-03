@@ -192,23 +192,41 @@ server profile. Back up the entire account data directory: by default it is
 `data/accounts/` in the installation, is excluded from Git, and contains password
 hashes and private profiles. The server operator can read this data.
 
-For Cloudflare Tunnel → Caddy on this machine, bind the tunnel listener to loopback
-and forward the HTTPS scheme and Cloudflare's verified client address in each
-PrivaProxy reverse-proxy handler:
+### Hosting under /privaproxy
+
+Set `PRIVAPROXY_BASE_PATH=/privaproxy` to put the app at `/privaproxy` and all
+of its pages, assets, APIs, worker scopes and media URLs below `/privaproxy/`.
+The default remains the domain root when this variable is unset. Keep the same
+setting when using the invitation CLI so its printed signup paths match the site.
+Existing accounts and saved profiles are preserved when changing the mount path;
+users must sign in again after the server restarts. Cookies are scoped to the app
+path. Close old app tabs and reopen the new URL after moving it.
+
+For Cloudflare Tunnel → Caddy on this machine, keep the full app prefix when
+proxying (use `handle`, not `handle_path`). Caddy must forward HTTPS and
+Cloudflare's verified client address so secure login and per-client limits work:
 
 ```caddyfile
 :40030 {
     bind 127.0.0.1
-    # Keep the existing /privaproxy/ and root resource routing here.
-    # Add these inside BOTH reverse_proxy 127.0.0.1:3000 blocks:
-    # header_up X-Forwarded-Proto https
-    # header_up X-Forwarded-For {http.request.header.Cf-Connecting-Ip}
+    redir / /privaproxy 302
+    @app path /privaproxy /privaproxy/*
+    handle @app {
+        reverse_proxy 127.0.0.1:3000 {
+            header_up X-Forwarded-Proto https
+            header_up X-Forwarded-For {http.request.header.Cf-Connecting-Ip}
+            flush_interval -1
+        }
+    }
+    handle {
+        respond "Not Found" 404
+    }
 }
 ```
 
-The client-address header above is specific to a Cloudflare Tunnel-only listener;
-it keeps sign-in limits separate for different clients. Also include `/login`,
-`/logout`, `/register`, and `/account` in Caddy's root resource matcher.
+The client-address header above is specific to a Cloudflare Tunnel-only loopback
+listener. Static worker scripts can load without cookies; the app, account data,
+API calls, and actual proxy traffic still require a valid signed-in session.
 
 The YouTube view offers local Watch Later and named lists, export/import,
 system media controls, and a live-HLS DVR/Go live control where the stream
