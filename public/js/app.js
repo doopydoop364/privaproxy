@@ -261,6 +261,32 @@ const emptyDefault = document.getElementById("emptyDefault");
 const bookmarksPanel = document.getElementById("bookmarksPanel");
 const bookmarksGrid = document.getElementById("bookmarksGrid");
 const bookmarkBtn = document.getElementById("bookmarkBtn");
+const browserFullscreenBtn = document.getElementById("browserFullscreenBtn");
+const browserFullscreenStatus = document.getElementById("browserFullscreenStatus");
+const browserExitFullscreen = document.getElementById("browserExitFullscreen");
+
+async function toggleBrowserFullscreen() {
+  browserFullscreenStatus.hidden = true;
+  try {
+    if (document.fullscreenElement === frameWrap) await document.exitFullscreen();
+    else if (getTab(activeTabId)?.realUrl) await frameWrap.requestFullscreen();
+  } catch {
+    browserFullscreenStatus.textContent = "Fullscreen could not open. Check your browser's fullscreen permissions and try again.";
+    browserFullscreenStatus.hidden = false;
+  }
+}
+browserFullscreenBtn.addEventListener("click", toggleBrowserFullscreen);
+browserExitFullscreen.addEventListener("click", toggleBrowserFullscreen);
+let browserWasFullscreen = false;
+document.addEventListener("fullscreenchange", () => {
+  const active = document.fullscreenElement === frameWrap;
+  browserFullscreenBtn.setAttribute("aria-pressed", String(active));
+  browserFullscreenBtn.title = active ? "Exit fullscreen" : "Fullscreen current tab";
+  browserFullscreenBtn.setAttribute("aria-label", browserFullscreenBtn.title);
+  if (active) browserExitFullscreen.focus();
+  else if (browserWasFullscreen && !document.fullscreenElement) browserFullscreenBtn.focus();
+  browserWasFullscreen = active;
+});
 const tabStrip = document.getElementById("tabStrip");
 const newTabBtn = document.getElementById("newTabBtn");
 
@@ -901,6 +927,7 @@ function updateNavButtons() {
   forwardBtn.disabled = !(tab && tab.historyIndex < tab.history.length - 1);
 
   reloadBtn.disabled = !(tab && tab.realUrl);
+  browserFullscreenBtn.disabled = !(tab && tab.realUrl && frameWrap.requestFullscreen && document.fullscreenEnabled);
   const loading = !!(tab && tab.loading);
   reloadBtn.textContent = loading ? "✕" : "↻"; // stop (✕) / reload (↻)
   reloadBtn.title = loading ? "Stop" : "Reload";

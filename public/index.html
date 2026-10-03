@@ -59,11 +59,14 @@
           placeholder="Enter a URL or search term"
         />
         <button type="button" id="bookmarkBtn" class="nav-btn" title="Bookmark this page" disabled>&#9734;</button>
+        <button type="button" id="browserFullscreenBtn" class="nav-btn" title="Fullscreen current tab" aria-label="Fullscreen current tab" aria-pressed="false" disabled>⛶</button>
         <button type="submit">Go</button>
       </form>
+      <p id="browserFullscreenStatus" role="status" hidden></p>
     </div>
 
     <div class="frame-wrap" id="frameWrap">
+      <button type="button" id="browserExitFullscreen" class="browser-exit-fullscreen" aria-label="Exit fullscreen">Exit fullscreen</button>
       <div id="browserEmpty" class="empty-state">
         <div id="emptyDefault">
           <p>Nothing loaded yet.</p>

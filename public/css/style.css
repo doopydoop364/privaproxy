@@ -411,6 +411,28 @@ button {
   overflow: hidden;
 }
 
+.frame-wrap:fullscreen {
+  width: 100vw;
+  height: 100vh;
+  border: none;
+  border-radius: 0;
+}
+
+.browser-exit-fullscreen { display: none; }
+.frame-wrap:fullscreen .browser-exit-fullscreen {
+  display: block;
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  padding: .5rem .75rem;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
 #browseFrame,
 .browser-frame {
   position: absolute;
