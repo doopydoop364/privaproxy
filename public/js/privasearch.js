@@ -47,8 +47,8 @@
   const pickers = [$("psEngine"), $("searchEnginePicker")].filter(Boolean);
 
   let engine = "duckduckgo", enabled = false, sequence = 0, polls = 0, pollTimer = null, current = null;
-  const saved = () => { try { const v = localStorage.getItem(ENGINE_KEY); return ENGINES.includes(v) ? v : null; } catch { return null; } };
-  const remember = (value) => { try { localStorage.setItem(ENGINE_KEY, value); } catch { /* the choice just is not remembered */ } };
+  const saved = () => { try { const v = window.PrivaStorage.getItem(ENGINE_KEY); return ENGINES.includes(v) ? v : null; } catch { return null; } };
+  const remember = (value) => { try { window.PrivaStorage.setItem(ENGINE_KEY, value); } catch { /* the choice just is not remembered */ } };
 
   function setEngine(value, persist = true) {
     engine = ENGINES.includes(value) && (value !== "privasearch" || enabled) ? value : "duckduckgo";

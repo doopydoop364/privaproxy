@@ -147,6 +147,69 @@ password gate. The Status page offers Sign out, which also invalidates the
 browser's proxy transport credential. Internal latency checks use a separate
 server-only credential.
 
+### Separate user accounts
+
+Set `PRIVAPROXY_ACCOUNTS=1` to require individual accounts for the app, APIs,
+and proxy connections. Account mode replaces the shared `PRIVAPROXY_PASSWORD`
+gate. Signup is invite only by default. Passwords are salted and hashed with
+scrypt; sessions use HttpOnly, SameSite cookies, with Secure cookies behind HTTPS.
+Password changes require the current password and revoke all existing sessions.
+Sessions are held in memory, so restarting the server requires signing in again.
+
+Before starting the server for the first time in account mode, create the owner
+invitation locally:
+
+```bash
+# Keep the same data directory for setup and the running server.
+export PRIVAPROXY_DATA_DIR=/absolute/private/path/to/accounts
+npm run accounts:invite -- --setup
+PRIVAPROXY_ACCOUNTS=1 npm start
+```
+
+Open the printed `/register?invite=...` path on your HTTPS site to choose the
+administrator's username and password. The link expires after 24 hours and works
+once. Administrators can create further one-use invitations from **Your account**.
+The command-line invitation tool must run while the server is stopped because the
+account index is loaded in memory. Set `PRIVAPROXY_PUBLIC_SIGNUP=1` only if you
+intend to let anyone register; public signup never grants administrator privileges.
+Keep account data outside `public/` and outside files served by any web server.
+
+Each account has its own server-saved settings, browser tabs/bookmarks, YouTube
+history, subscriptions, saved playlists, resume positions, and recommendation
+signals/model preferences. The client loads its profile before the app starts,
+batches changes to the server, and shows whether they have been saved. Changes
+sync between devices when the app regains focus or during its periodic refresh.
+Concurrent updates to the same setting use the last saved value. Keep the page
+open until it says **Saved to your account** before closing it. Logout waits for
+pending saves, and stale tabs cannot write into a newly signed-in account.
+
+Existing anonymous browser data is **not automatically imported** into any account.
+Use the existing YouTube export/import controls if you want to transfer your own
+history or saved playlists. Recommendation learning starts independently for each
+new account. The older sections below describe browser-local storage when account
+mode is disabled; with accounts enabled that same data is stored in the private
+server profile. Back up the entire account data directory: by default it is
+`data/accounts/` in the installation, is excluded from Git, and contains password
+hashes and private profiles. The server operator can read this data.
+
+For Cloudflare Tunnel → Caddy on this machine, bind the tunnel listener to loopback
+and forward the HTTPS scheme and Cloudflare's verified client address in each
+PrivaProxy reverse-proxy handler:
+
+```caddyfile
+:40030 {
+    bind 127.0.0.1
+    # Keep the existing /privaproxy/ and root resource routing here.
+    # Add these inside BOTH reverse_proxy 127.0.0.1:3000 blocks:
+    # header_up X-Forwarded-Proto https
+    # header_up X-Forwarded-For {http.request.header.Cf-Connecting-Ip}
+}
+```
+
+The client-address header above is specific to a Cloudflare Tunnel-only listener;
+it keeps sign-in limits separate for different clients. Also include `/login`,
+`/logout`, `/register`, and `/account` in Caddy's root resource matcher.
+
 The YouTube view offers local Watch Later and named lists, export/import,
 system media controls, and a live-HLS DVR/Go live control where the stream
 has a seekable window. The browser view saves each tab's last 50 history

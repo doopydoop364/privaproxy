@@ -10,7 +10,7 @@
   const INTERVALS = [5000, 15000, 30000];
   let timer = null, job = null, resumePending = false, lastAttempt = null, pageAway = false;
   let lastVisible = false;
-  try { interval.value = String(INTERVALS.includes(Number(localStorage.getItem("statusInterval"))) ? Number(localStorage.getItem("statusInterval")) : 5000); }
+  try { interval.value = String(INTERVALS.includes(Number(window.PrivaStorage.getItem("statusInterval"))) ? Number(window.PrivaStorage.getItem("statusInterval")) : 5000); }
   catch { interval.value = "5000"; }
 
   const visible = () => !pageAway && !document.hidden && view.classList.contains("is-active");
@@ -205,7 +205,7 @@
   auto.addEventListener("change", () => { if (auto.checked) refresh(); else { clearTimer(); resumePending = false; } overview(); });
   interval.addEventListener("change", () => {
     if (!INTERVALS.includes(Number(interval.value))) interval.value = "5000";
-    try { localStorage.setItem("statusInterval", interval.value); } catch { /* optional preference */ }
+    try { window.PrivaStorage.setItem("statusInterval", interval.value); } catch { /* optional preference */ }
     if (!job) schedule();
     overview();
   });

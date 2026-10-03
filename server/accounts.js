@@ -1,0 +1,110 @@
+"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const { promisify } = require("node:util");
+const scrypt = promisify(crypto.scrypt);
+const KEYS = new Set(["browserTabs", "browserBookmarks", "privaproxy.searchEngine", "statusInterval", "ytHistory", "ytRecommendations", "ytChannelInfo", "ytHomeAlgo", "ytSubs", "ytSavedLists", "ytQuality", "ytCaptionLang", "ytCaptionStyle", "ytSponsor", "ytResume", "ytTheater", "ytHlsChoice", "ytVolume", "ytMuted", "ytSpeed"]);
+const MAX_PROFILE_BYTES = 1024 * 1024;
+const hashToken = token => crypto.createHash("sha256").update(token).digest("hex");
+class AccountError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+function createAccounts({ directory = process.env.PRIVAPROXY_DATA_DIR || path.join(__dirname, "../data/accounts"), publicSignup = process.env.PRIVAPROXY_PUBLIC_SIGNUP === "1" } = {}) {
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const filename = path.join(directory, "accounts.json");
+  let state = fs.existsSync(filename) ? JSON.parse(fs.readFileSync(filename, "utf8")) : { version: 1, users: [], invites: [] };
+  if (state.version !== 1 || !Array.isArray(state.users) || !Array.isArray(state.invites)) throw new Error("Invalid accounts database.");
+  // Atomic replacement keeps a failed write from destroying the previous file.
+  function write(file, value) {
+    const temp = `${file}.${crypto.randomBytes(8).toString("hex")}.tmp`;
+    try {
+      fs.writeFileSync(temp, JSON.stringify(value), { mode: 0o600, flag: "wx" });
+      fs.renameSync(temp, file);
+    } finally { if (fs.existsSync(temp)) fs.unlinkSync(temp); }
+  }
+  function commit(next) { write(filename, next); state = next; }
+  const userById = id => state.users.find(u => u.id === id);
+  const publicUser = user => ({ id: user.id, username: user.username, admin: user.admin === true });
+  const username = input => typeof input === "string" && /^[a-zA-Z0-9_]{3,32}$/.test(input) ? input.toLowerCase() : null;
+  function passwordValid(input) { return typeof input === "string" && input.length >= 12 && input.length <= 256; }
+  let hashing = 0;
+  async function derive(password, salt) {
+    if (hashing >= 4) throw new AccountError(503, "Sign-in is busy. Try again shortly.");
+    hashing++;
+    try { return (await scrypt(password, salt, 64, { N: 131072, r: 8, p: 1, maxmem: 160 * 1024 * 1024 })).toString("hex"); }
+    finally { hashing--; }
+  }
+  async function makeHash(password) {
+    if (!passwordValid(password)) throw new AccountError(400, "Use a password between 12 and 256 characters.");
+    const salt = crypto.randomBytes(16).toString("hex");
+    return { salt, hash: await derive(password, salt) };
+  }
+  async function verify(user, password) {
+    if (typeof password !== "string" || password.length > 256) return false;
+    // Unknown users still pay the same hashing cost to avoid username timing leaks.
+    const hash = await derive(password, user?.salt || "0".repeat(32));
+    return !!user && crypto.timingSafeEqual(Buffer.from(hash, "hex"), Buffer.from(user.hash, "hex"));
+  }
+  async function login(name, password) {
+    const user = state.users.find(u => u.username === username(name));
+    return await verify(user, password) && userById(user.id)?.hash === user.hash ? publicUser(user) : null;
+  }
+  function invite({ admin = false } = {}) {
+    const now = Date.now();
+    const invites = state.invites.filter(i => i.expiry > now);
+    if (invites.length >= 100) throw new AccountError(429, "Too many pending invitations.");
+    if (admin && state.users.some(u => u.admin) || admin && invites.some(i => i.admin)) throw new AccountError(409, "An administrator or setup invitation already exists.");
+    const token = crypto.randomBytes(32).toString("hex");
+    const expiry = now + 24 * 60 * 60_000;
+    commit({ ...state, invites: [...invites, { hash: hashToken(token), expiry, admin }] });
+    return { token, expiry };
+  }
+  function invitation(token) {
+    if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) return null;
+    return state.invites.find(i => i.hash === hashToken(token) && i.expiry > Date.now());
+  }
+  async function register(name, password, token) {
+    const normalized = username(name);
+    if (!normalized) throw new AccountError(400, "Usernames must have 3–32 letters, numbers, or underscores.");
+    if (!invitation(token) && !publicSignup) throw new AccountError(403, "A valid invitation is required.");
+    const credentials = await makeHash(password);
+    // Recheck after hashing: concurrent registrations cannot reuse an invite or username.
+    const claim = invitation(token);
+    if (!claim && !publicSignup) throw new AccountError(403, "This invitation has expired or was already used.");
+    if (state.users.some(u => u.username === normalized)) throw new AccountError(409, "That username is unavailable.");
+    if (state.users.length >= 500) throw new AccountError(503, "Account capacity reached. Contact the administrator.");
+    const user = { id: crypto.randomUUID(), username: normalized, ...credentials, admin: claim?.admin === true, createdAt: Date.now() };
+    commit({ ...state, users: [...state.users, user], invites: state.invites.filter(i => i !== claim && i.expiry > Date.now()) });
+    return publicUser(user);
+  }
+  async function changePassword(id, current, next) {
+    const user = userById(id);
+    if (!await verify(user, current)) throw new AccountError(401, "Current password is incorrect.");
+    const credentials = await makeHash(next);
+    if (userById(id)?.hash !== user.hash) throw new AccountError(409, "Password changed elsewhere. Sign in again.");
+    commit({ ...state, users: state.users.map(u => u.id === id ? { ...u, ...credentials } : u) });
+  }
+  function profileFile(id) {
+    if (!userById(id)) throw new AccountError(401, "Account no longer exists.");
+    // Only database-generated IDs are used as filenames, never request parameters.
+    return path.join(directory, `${id}.json`);
+  }
+  function profile(id) {
+    const file = profileFile(id);
+    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
+  }
+  function patchProfile(id, changes) {
+    if (!changes || typeof changes !== "object" || Array.isArray(changes) || Object.keys(changes).length > KEYS.size) throw new AccountError(400, "Invalid profile changes.");
+    const next = profile(id);
+    for (const [key, value] of Object.entries(changes)) {
+      if (!KEYS.has(key) || value !== null && typeof value !== "string") throw new AccountError(400, "Invalid profile setting.");
+      if (value === null) delete next[key]; else next[key] = value;
+    }
+    if (Buffer.byteLength(JSON.stringify(next)) > MAX_PROFILE_BYTES) throw new AccountError(413, "Your saved profile exceeds the 1 MB limit. Remove some saved data and try again.");
+    write(profileFile(id), next);
+    return next;
+  }
+  return { login, register, invite, invitation, changePassword, profile, patchProfile, publicSignup, publicUser, userById, directory };
+}
+module.exports = { createAccounts, AccountError, KEYS };

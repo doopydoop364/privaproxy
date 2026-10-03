@@ -4,11 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>privaproxy</title>
+  <script src="/api/account/bootstrap.js"></script>
+  <script src="/js/account-storage.js"></script>
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="brand">privaproxy</div>
+    <a id="accountLink" href="/account" hidden>Account</a>
+    <span id="accountSync" role="status" style="font-size:.8rem" ></span>
 
     <nav class="tabs" role="tablist">
       <button class="tab is-active" data-view="browser" role="tab">Browser</button>

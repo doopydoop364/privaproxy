@@ -181,6 +181,7 @@ function makeEnv({ respond, seed = {} }) {
     Hls: undefined,
   };
   El.documentListeners = listeners;
+  sandbox.PrivaStorage = sandbox.localStorage;
   sandbox.window = sandbox;
   sandbox.window.addEventListener = (t, f) => (listeners[t] ||= []).push(f);
   return { sandbox, byId, root, store, requests, audios, listeners, El };

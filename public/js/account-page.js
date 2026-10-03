@@ -1,0 +1,35 @@
+"use strict";
+(() => {
+  const boot = window.PrivaAccountBootstrap;
+  if (!boot?.enabled) { location.replace("/login"); return; }
+  const message = document.getElementById("message");
+  document.getElementById("identity").textContent = `Signed in as ${boot.user.username}${boot.user.admin ? " (administrator)" : ""}`;
+  const logout = document.getElementById("accountLogout"), csrf = document.createElement("input");
+  csrf.type = "hidden"; csrf.name = "csrf"; csrf.value = boot.csrf; logout.appendChild(csrf);
+  async function post(path, body) {
+    const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": boot.csrf }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(data?.message || `Request failed (${res.status}). Reload or sign in again.`);
+    return data;
+  }
+  document.getElementById("passwordForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget, button = form.querySelector("button");
+    const fields = new FormData(form);
+    if (fields.get("newPassword") !== fields.get("confirmPassword")) { message.textContent = "New passwords do not match."; return; }
+    button.disabled = true;
+    try { await post("/api/account/password", { currentPassword: fields.get("currentPassword"), newPassword: fields.get("newPassword") }); location.replace("/login"); }
+    catch (e) { message.textContent = e.message; }
+    finally { button.disabled = false; }
+  });
+  document.getElementById("invites").hidden = !boot.user.admin;
+  document.getElementById("createInvite").addEventListener("click", async event => {
+    const button = event.currentTarget; button.disabled = true;
+    try {
+      const data = await post("/api/account/invites", {}), input = document.getElementById("inviteLink");
+      input.value = new URL(data.path, location.origin).href; input.hidden = false; input.select();
+      message.textContent = `Share this link with one person. It expires ${new Date(data.expiresAt).toLocaleString()}.`;
+    } catch (e) { message.textContent = e.message; }
+    finally { button.disabled = false; }
+  });
+})();

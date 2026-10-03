@@ -69,7 +69,7 @@
   const store = {
     get(key, fallback) {
       try {
-        const v = localStorage.getItem(key);
+        const v = window.PrivaStorage.getItem(key);
         return v === null ? fallback : JSON.parse(v);
       } catch {
         return fallback;
@@ -77,7 +77,7 @@
     },
     set(key, value) {
       try {
-        localStorage.setItem(key, JSON.stringify(value));
+        window.PrivaStorage.setItem(key, JSON.stringify(value));
       } catch {
         /* storage unavailable: preferences just won't persist */
       }
@@ -2336,7 +2336,7 @@
   showFeed("home");
 
   window.addEventListener("storage", event => {
-    if (event.storageArea && event.storageArea !== localStorage) return;
+    if (event.storageArea && event.storageArea !== window.PrivaStorage) return;
     if (event.key !== null && ![HISTORY_KEY, REC_KEY, SUBS_KEY, SAVED_KEY, HOME_ALGO_KEY].includes(event.key)) return;
     const reset = event.key === null || (event.key === REC_KEY && (event.newValue === null || event.newValue === "{}"));
     if (reset || (event.key === HISTORY_KEY && watchSession && !readHistory().some(h => h.id === watchSession.id))) watchSession = null;

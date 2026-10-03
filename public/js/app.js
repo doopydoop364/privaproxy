@@ -364,7 +364,7 @@ function safeSavedUrl(url) {
 function saveTabs() {
   try {
     const snapshot = tabs.filter((t) => t.realUrl).slice(-TABS_MAX);
-    localStorage.setItem(
+    window.PrivaStorage.setItem(
       TABS_KEY,
       JSON.stringify({
         tabs: snapshot.map(tabSnapshot),
@@ -378,7 +378,7 @@ function saveTabs() {
 
 function readSavedTabs() {
   try {
-    const data = JSON.parse(localStorage.getItem(TABS_KEY) || "null");
+    const data = JSON.parse(window.PrivaStorage.getItem(TABS_KEY) || "null");
     if (!data || !Array.isArray(data.tabs)) return null;
     const rawActiveIndex = Number.isInteger(data.activeIndex) ? data.activeIndex : -1;
     // Track the active tab's position THROUGH the filter below: our own writes never
@@ -457,7 +457,7 @@ const BOOKMARKS_MAX = 200;
 
 function readBookmarks() {
   try {
-    const list = JSON.parse(localStorage.getItem(BOOKMARKS_KEY) || "[]");
+    const list = JSON.parse(window.PrivaStorage.getItem(BOOKMARKS_KEY) || "[]");
     return Array.isArray(list) ? list.filter((b) => b && typeof b.url === "string") : [];
   } catch {
     return [];
@@ -466,7 +466,7 @@ function readBookmarks() {
 
 function writeBookmarks(list) {
   try {
-    localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(list.slice(0, BOOKMARKS_MAX)));
+    window.PrivaStorage.setItem(BOOKMARKS_KEY, JSON.stringify(list.slice(0, BOOKMARKS_MAX)));
   } catch {
     /* storage unavailable: bookmarks just won't persist */
   }

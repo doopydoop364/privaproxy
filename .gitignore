@@ -4,3 +4,6 @@ node_modules/
 .env.*
 *.tgz
 dist/
+
+# Private account database, password hashes, and user profiles
+data/

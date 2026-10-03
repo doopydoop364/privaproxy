@@ -36,7 +36,7 @@ async function boot({ config = { enabled: true }, respond, store = {} } = {}) {
     },
     privaproxyBrowse: (target) => browse.push(target),
   };
-  window_.window = window_; window_.globalThis = window_;
+  window_.PrivaStorage = window_.localStorage; window_.window = window_; window_.globalThis = window_;
   vm.createContext(window_); vm.runInContext(SOURCE, window_);
   await window_.privasearchUi.ready; await tick();
   return { ui: window_.privasearchUi, calls, timers, browse, clicks, storage, form, input, status, list, more, view, pickers, searchTab,

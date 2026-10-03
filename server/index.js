@@ -6,7 +6,8 @@ const cors = require("cors");
 const proxyRegistry = require("./proxies/registry");
 const youtubeRoutes = require("./youtube/routes");
 const privasearch = require("./privasearch");
-const auth = require("./auth").createAuth();
+const accounts = process.env.PRIVAPROXY_ACCOUNTS === "1" ? require("./accounts").createAccounts() : null;
+const auth = require("./auth").createAuth(undefined, { accounts });
 auth.setBareEndpoints(proxyRegistry.listWithStatus().map((entry) => entry.bareEndpoint));
 
 const app = express();
@@ -40,6 +41,13 @@ app.use("/vendor/hls/", express.static(path.dirname(require.resolve("hls.js"))))
 
 // --- Static frontend ---
 app.use(express.static(path.join(__dirname, "../public")));
+
+// Send actionable errors without exposing stack traces or private database paths.
+app.use((err, _req, res, _next) => {
+  const status = ((Number.isInteger(err.status) && err.status >= 400 && err.status < 500) || err.status === 503) ? err.status : 500;
+  if (status === 500) console.error("Request failed:", err);
+  res.status(status).json({ error: "request_failed", message: status === 500 ? "Unexpected server error." : err.message });
+});
 
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || "127.0.0.1";
