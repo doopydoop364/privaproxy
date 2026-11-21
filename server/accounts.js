@@ -3,6 +3,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { promisify } = require("node:util");
+const { createSiteCookies } = require("./site-cookies");
+const { createSiteRelay } = require("./site-relay");
 const scrypt = promisify(crypto.scrypt);
 const KEYS = new Set(["browserTabs", "browserBookmarks", "privaproxy.searchEngine", "statusInterval", "ytHistory", "ytRecommendations", "ytChannelInfo", "ytHomeAlgo", "ytSubs", "ytSavedLists", "ytQuality", "ytCaptionLang", "ytCaptionStyle", "ytSponsor", "ytResume", "ytTheater", "ytHlsChoice", "ytVolume", "ytMuted", "ytSpeed"]);
 const MAX_PROFILE_BYTES = 1024 * 1024;
@@ -94,17 +96,131 @@ function createAccounts({ directory = process.env.PRIVAPROXY_DATA_DIR || path.jo
     const file = profileFile(id);
     return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
   }
-  function patchProfile(id, changes) {
+  function readTabs(value) {
+    try {
+      const { tabs } = JSON.parse(value);
+      if (!Array.isArray(tabs) || tabs.length > 20) throw new Error();
+      return new Map(tabs.map((tab, index) => {
+        const syncId = tab.syncId ?? "legacy-" + index;
+        if (typeof syncId !== "string" || !/^[a-zA-Z0-9-]{1,64}$/.test(syncId)) throw new Error();
+        return [syncId, { ...tab, syncId }];
+      }));
+    } catch { throw new AccountError(400, "Invalid synced tabs."); }
+  }
+
+  function mergeTabs(current, base, desired) {
+    const tabs = current ? readTabs(current) : new Map();
+    const before = readTabs(base);
+    const after = readTabs(desired);
+    for (const id of before.keys()) {
+      if (!after.has(id)) tabs.delete(id);
+    }
+    for (const [id, tab] of after) {
+      const previous = before.get(id);
+      if (previous && (!tabs.has(id) || JSON.stringify(tab) === JSON.stringify(previous))) continue;
+      tabs.set(id, tab);
+    }
+    const existingOrder = [...before.keys()].filter(id => after.has(id));
+    const desiredOrder = [...after.keys()].filter(id => before.has(id));
+    if (existingOrder.some((id, index) => id !== desiredOrder[index])) {
+      const ordered = desiredOrder.filter(id => tabs.has(id)).map(id => tabs.get(id));
+      for (const id of tabs.keys()) {
+        if (before.has(id) && after.has(id)) tabs.set(id, ordered.shift());
+      }
+    }
+    return JSON.stringify({ tabs: [...tabs.values()].slice(-20) });
+  }
+
+  function patchProfile(id, changes, tabBase) {
     if (!changes || typeof changes !== "object" || Array.isArray(changes) || Object.keys(changes).length > KEYS.size) throw new AccountError(400, "Invalid profile changes.");
     const next = profile(id);
     for (const [key, value] of Object.entries(changes)) {
       if (!KEYS.has(key) || value !== null && typeof value !== "string") throw new AccountError(400, "Invalid profile setting.");
-      if (value === null) delete next[key]; else next[key] = value;
+      if (key === "browserTabs" && tabBase !== undefined) next[key] = mergeTabs(next[key], tabBase, value);
+      else if (value === null) delete next[key];
+      else next[key] = value;
     }
     if (Buffer.byteLength(JSON.stringify(next)) > MAX_PROFILE_BYTES) throw new AccountError(413, "Your saved profile exceeds the 1 MB limit. Remove some saved data and try again.");
     write(profileFile(id), next);
     return next;
   }
-  return { login, register, invite, invitation, changePassword, profile, patchProfile, publicSignup, publicUser, userById, directory };
+  function siteFile(id) {
+    if (!userById(id)) throw new AccountError(401, "Sign in first.");
+    return path.join(directory, id + ".sites.json");
+  }
+
+  function readSites(id) {
+    const file = siteFile(id);
+    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { revision: 0, origins: {} };
+  }
+
+  function siteOrigin(value) {
+    try {
+      const url = new URL(value);
+      if (!["https:", "http:"].includes(url.protocol) || value !== url.origin || value.length > 512) throw new Error();
+      return url.origin;
+    } catch { throw new AccountError(400, "Invalid site origin."); }
+  }
+
+  function siteSnapshot(site, revision) {
+    return {
+      revision,
+      entries: Object.fromEntries(Object.entries(site?.entries || {})
+        .filter(([, entry]) => entry.value !== null)
+        .map(([key, entry]) => [key, entry.value])),
+    };
+  }
+
+  function readSite(id, origin) {
+    const state = readSites(id);
+    return siteSnapshot(state.origins[siteOrigin(origin)], state.revision);
+  }
+
+  function updateSite(id, origin, { base, changes, clear = false } = {}) {
+    origin = siteOrigin(origin);
+    const state = readSites(id);
+    if (!Number.isSafeInteger(base) || base < 0 || base > state.revision ||
+        typeof clear !== "boolean" || !changes || typeof changes !== "object" || Array.isArray(changes)) {
+      throw new AccountError(400, "Invalid site data changes.");
+    }
+    const operations = Object.entries(changes);
+    if (operations.length > 256 || operations.some(([key, value]) =>
+        key.length > 4096 || value !== null && (typeof value !== "string" || value.length > 262144))) {
+      throw new AccountError(400, "Invalid site storage entry.");
+    }
+    const site = state.origins[origin] || { clearedAt: 0, entries: {} };
+    const entries = new Map(Object.entries(site.entries));
+    const revision = state.revision + 1;
+    let conflict = false;
+    let changed = false;
+    if (clear) {
+      if (site.clearedAt > base || [...entries.values()].some(entry => entry.revision > base)) {
+        return { ...siteSnapshot(site, state.revision), conflict: true };
+      }
+      entries.clear();
+      site.clearedAt = revision;
+      changed = true;
+    }
+    for (const [key, value] of operations) {
+      if (!clear && Math.max(site.clearedAt, entries.get(key)?.revision || 0) > base) {
+        conflict = true;
+        continue;
+      }
+      entries.set(key, { value, revision });
+      changed = true;
+    }
+    if (!changed) return { ...siteSnapshot(site, state.revision), conflict };
+    site.entries = Object.fromEntries(entries);
+    state.origins[origin] = site;
+    state.revision = revision;
+    if (Buffer.byteLength(JSON.stringify(site)) > 512 * 1024 ||
+        Buffer.byteLength(JSON.stringify(state)) > 8 * 1024 * 1024) {
+      throw new AccountError(413, "Synced site storage quota exceeded.");
+    }
+    write(siteFile(id), state);
+    return { ...siteSnapshot(site, revision), conflict };
+  }
+  const siteCookies = createSiteCookies({ directory, write, userById });
+  return { login, register, invite, invitation, changePassword, profile, patchProfile, readSite, updateSite, siteCookies, siteRelay: createSiteRelay(siteCookies), publicSignup, publicUser, userById, directory };
 }
 module.exports = { createAccounts, AccountError, KEYS };

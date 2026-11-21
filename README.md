@@ -192,6 +192,28 @@ server profile. Back up the entire account data directory: by default it is
 `data/accounts/` in the installation, is excluded from Git, and contains password
 hashes and private profiles. The server operator can read this data.
 
+### Scramjet sync pilot
+
+With accounts enabled, an isolated pilot can sync website cookies and
+`localStorage` through Scramjet. Cookies marked HttpOnly stay in the encrypted
+server-side jar. Ultraviolet remains available with device-local website state.
+The pilot uses three HTTPS origins, which can share two hostnames:
+
+- `PRIVAPROXY_UI_ORIGIN` serves the interface.
+- `PRIVAPROXY_API_ORIGIN` serves the account and application APIs on a separate
+  hostname. The account session is a host-only cookie.
+- `PRIVAPROXY_BROWSE_ORIGIN` serves the two proxy engines. A different port on
+  the UI hostname is supported when the edge overwrites
+  `X-PrivaNet-Edge-Port` with the actual external port. Bind the backend to
+  loopback so clients cannot inject this trusted header directly.
+
+Use a fresh browser profile for the pilot. A profile that already used the
+legacy proxy on the UI origin may still have active pages or service workers
+from that deployment. The pilot does not migrate those local website logins.
+Only PrivaProxy’s own account data is restored from the existing account
+profile. Site WebSockets and uploads over 16 MB are unavailable through the
+pilot relay. IndexedDB and tab-scoped session storage are device-local.
+
 ### Hosting under /privaproxy
 
 Set `PRIVAPROXY_BASE_PATH=/privaproxy` to put the app at `/privaproxy` and all

@@ -29,6 +29,49 @@
       configStatus.textContent = "Could not check PrivaSearch availability. Reload to try again.";
     } finally { clearTimeout(timeout); enginePicker.disabled = false; }
   })();
+  const devices = document.getElementById("accountDevices");
+  const deviceStatus = document.getElementById("deviceStatus");
+  const devicesPath = window.PrivaPath("/api/account/devices");
+
+  async function loadDevices() {
+    try {
+      const response = await fetch(devicesPath, { cache: "no-store" });
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      devices.replaceChildren();
+      for (const device of data.devices) {
+        const item = document.createElement("li");
+        const label = device.current ? "This browser" : device.browser || "Other browser";
+        item.textContent = label + " · " + new Date(device.signedInAt).toLocaleString();
+        if (!device.current) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = "Sign out";
+          button.addEventListener("click", async () => {
+            button.disabled = true;
+            try {
+              const response = await fetch(devicesPath + "/" + encodeURIComponent(device.id), {
+                method: "DELETE",
+                headers: { "X-CSRF-Token": boot.csrf },
+              });
+              if (!response.ok) throw new Error();
+              item.remove();
+              deviceStatus.textContent = "Browser signed out of PrivaProxy.";
+            } catch {
+              deviceStatus.textContent = "Could not sign out this browser.";
+              button.disabled = false;
+            }
+          });
+          item.appendChild(button);
+        }
+        devices.appendChild(item);
+      }
+    } catch {
+      deviceStatus.textContent = "Could not load signed-in browsers.";
+    }
+  }
+  loadDevices();
+
   async function post(path, body) {
     const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": boot.csrf }, body: JSON.stringify(body) });
     const data = await res.json().catch(() => null);

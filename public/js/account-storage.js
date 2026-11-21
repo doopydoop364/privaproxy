@@ -10,6 +10,7 @@
   if (!boot.enabled) { window.PrivaStorage = localStorage; return; }
   const values = new Map(Object.entries(boot.data));
   const pending = new Map();
+  let tabBase;
   let timer = null, running = null, stopped = false;
   const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(`privaproxy-profile-${boot.user.id}`) : null;
   function status(message) { const node = document.getElementById("accountSync"); if (node) node.textContent = message; }
@@ -33,20 +34,25 @@
     if (stopped) return false;
     if (!pending.size) { status("Saved to your account"); return true; }
     const batch = new Map(pending);
+    const batchTabBase = tabBase;
+    tabBase = undefined;
     pending.clear();
     status("Saving…");
     running = (async () => {
       try {
-        const res = await request(window.PrivaPath("/api/account/profile"), { method: "PATCH", headers: { "Content-Type": "application/json", "X-CSRF-Token": boot.csrf, "X-Account-Id": boot.user.id }, body: JSON.stringify({ changes: Object.fromEntries(batch) }) });
+        const res = await request(window.PrivaPath("/api/account/profile"), { method: "PATCH", headers: { "Content-Type": "application/json", "X-CSRF-Token": boot.csrf, "X-Account-Id": boot.user.id }, body: JSON.stringify({ changes: Object.fromEntries(batch), tabBase: batchTabBase }) });
         if ([401, 403, 409].includes(res.status)) { expired(); return false; }
         if (!res.ok) {
           const body = await res.json().catch(() => null);
           throw new Error(body?.message || "Could not save your account. Retrying…");
         }
-        channel?.postMessage({ changes: Object.fromEntries(batch) });
+        const data = batchTabBase === undefined ? null : await res.json();
+        if (data?.browserTabs && !pending.has("browserTabs")) values.set("browserTabs", data.browserTabs);
+        channel?.postMessage({ changes: { ...Object.fromEntries(batch), ...(data?.browserTabs ? { browserTabs: data.browserTabs } : {}) } });
         status(pending.size ? "Saving…" : "Saved to your account");
         return true;
       } catch (e) {
+        if (batchTabBase !== undefined) tabBase = batchTabBase;
         for (const [key, value] of batch) if (!pending.has(key)) pending.set(key, value);
         status(e.message || "Could not save your account. Retrying…");
         schedule(5000);
@@ -71,7 +77,10 @@
     key: index => [...values.keys()][index] ?? null,
     get length() { return values.size; },
   };
-  window.PrivaAccount = { user: boot.user, flush };
+  window.PrivaAccount = { user: boot.user, flush, saveTabs(value, base) {
+    tabBase ??= base ?? '{"tabs":[]}';
+    changed("browserTabs", value);
+  } };
   function merge(changes) {
     for (const [key, value] of Object.entries(changes)) {
       if (pending.has(key) || running || storage.getItem(key) === value) continue;

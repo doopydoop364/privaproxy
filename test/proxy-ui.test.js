@@ -24,7 +24,7 @@ async function boot({ abortSignal = AbortSignal, transport, timers } = {}) {
     },
   });
   const source = fs.readFileSync(path.join(__dirname, "../public/js/app.js"), "utf8")
-    .replace(/^const \{ BareMuxConnection \} = await import[^\n]*\n/, "").split("// Registration can resolve")[0];
+    .replace(/^const \{ BareMuxConnection \} = [^\n]*\n/m, "").split("// Registration can resolve")[0];
   vm.runInContext(source + "\nglobalThis.api = { switchToProxy, refreshProxies, fetchProxies, transportReady };", context);
   await tick();
   calls.length = 0;

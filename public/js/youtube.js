@@ -17,6 +17,7 @@
   const playerWrap = $("ytPlayerWrap");
   const player = $("ytPlayer");
   const video = $("ytVideo");
+  if (window.PrivaSplit) video.crossOrigin = "use-credentials";
   const spinner = $("ytSpinner");
   const playerMsg = $("ytPlayerMsg");
   const seek = $("ytSeek");
@@ -642,6 +643,7 @@
         if (iconUrl) {
           const av = el("img", "yt-avatar-sm");
           av.alt = "";
+          if (window.PrivaSplit) av.crossOrigin = "use-credentials";
           av.src = iconUrl;
           dropOnError(av);
           open.appendChild(av);
@@ -688,6 +690,7 @@
     if (banner) {
       const img = el("img", "yt-channel-banner");
       img.alt = "";
+      if (window.PrivaSplit) img.crossOrigin = "use-credentials";
       img.src = banner;
       dropOnError(img);
       box.appendChild(img);
@@ -697,6 +700,7 @@
     if (icon) {
       const av = el("img", "yt-avatar yt-avatar-lg");
       av.alt = "";
+      if (window.PrivaSplit) av.crossOrigin = "use-credentials";
       av.src = icon;
       dropOnError(av);
       row.appendChild(av);
@@ -1058,6 +1062,7 @@
     const img = el("img");
     img.alt = "";
     img.loading = "lazy";
+    if (window.PrivaSplit) img.crossOrigin = "use-credentials";
     img.src = safeThumb(item.thumbnail);
     thumbWrap.appendChild(img);
     if (item.isLive) thumbWrap.appendChild(el("span", "yt-badge is-live", "LIVE"));
@@ -1071,6 +1076,7 @@
       const av = el("img", "yt-avatar-sm");
       av.alt = "";
       av.loading = "lazy";
+      if (window.PrivaSplit) av.crossOrigin = "use-credentials";
       av.src = iconUrl;
       dropOnError(av);
       chan.appendChild(av);
@@ -1203,6 +1209,7 @@
   // element, kept in step with it (see the sync listeners below). Only used for the
   // "adaptive" qualities; combined files and HLS carry their own audio.
   const audio = new Audio();
+  if (window.PrivaSplit) audio.crossOrigin = "use-credentials";
   audio.preload = "auto";
   const { buildQualityList, choosePreferred, driftCorrection, segmentToSkip, resumePoint, updateResume } = window.YtPure;
   const canPlay = (mime, codec) => !!video.canPlayType(codec ? `${mime}; codecs="${codec}"` : mime);
@@ -1513,7 +1520,10 @@
     hlsNetRetries = 0;
     hlsMediaRecoveries = 0;
     current.formatId = "hls";
-    const h = new Hls({ maxBufferLength: 30, lowLatencyMode: !!current.info?.isLive });
+    const h = new Hls({
+      maxBufferLength: 30, lowLatencyMode: !!current.info?.isLive,
+      ...(window.PrivaSplit ? { xhrSetup(xhr) { xhr.withCredentials = true; } } : {}),
+    });
     hls = h;
 
     h.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -1679,6 +1689,7 @@
     const apply = () => {
       const url = knownIcon(channelId);
       if (!url || token !== playToken) return !!url;
+      if (window.PrivaSplit) channelIcon.crossOrigin = "use-credentials";
       channelIcon.src = url;
       channelIcon.hidden = false;
       return true;
@@ -2191,6 +2202,7 @@
       const img = el("img");
       img.alt = "";
       img.loading = "lazy";
+      if (window.PrivaSplit) img.crossOrigin = "use-credentials";
       img.src = safeThumb(item.thumbnail);
 
       const text = el("div", "yt-queue-text");

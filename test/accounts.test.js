@@ -8,8 +8,13 @@ const PASSWORD = "a long test password";
 async function fixture(t, options = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "privaproxy-accounts-"));
   const accounts = createAccounts({ directory, ...options });
-  const auth = createAuth(undefined, { accounts }); auth.setBareEndpoints(["/bare/"]);
-  const app = express(); auth.mount(app);
+  const auth = createAuth(undefined, { accounts, apiOrigin: options.apiOrigin }); auth.setBareEndpoints(["/bare/"]);
+  const app = express();
+  if (options.apiOrigin?.browse) app.get("/test-worker", (req, res) => {
+    const key = auth.redeemWorker(req);
+    return key ? res.json({ key }) : res.sendStatus(403);
+  });
+  auth.mount(app);
   app.get(["/baremux/worker.js", "/baremod/index.mjs", "/scramjet/scramjet.wasm.wasm"], (_req, res) => res.type("application/javascript").send("/* public runtime */"));
   app.get("/api/private", (_req, res) => res.send("private"));
   app.get("/api/proxies", (req, res) => res.json({ endpoint: auth.bareEndpoint(req, "/bare/") }));
@@ -134,4 +139,177 @@ test("worker runtime imports can omit cookies while personal APIs and bare traff
     assert.equal((await fetch(f.origin + endpoint, { credentials: "omit" })).status, 401);
   }
   assert.equal((await fetch(f.origin + "/baremux/worker.js", { method: "POST" })).status, 401);
+});
+
+test("device sign-out revokes only the selected session and its bare token", async t => {
+  const f = await fixture(t);
+  const owner = await f.signup("owner", f.accounts.invite().token);
+  const other = await f.signup("other", f.accounts.invite().token);
+  const login = await fetch(f.origin + "/login", {
+    method: "POST", redirect: "manual",
+    headers: { origin: f.origin, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ username: "owner", password: PASSWORD }),
+  });
+  assert.equal(login.status, 303);
+  const second = login.headers.get("set-cookie").split(";")[0];
+  const get = (pathname, cookie) => fetch(f.origin + pathname, { headers: { cookie } });
+  const bare = (await (await get("/api/proxies", second)).json()).endpoint;
+  const { devices } = await (await get("/api/account/devices", owner.cookie)).json();
+  assert.equal(devices.length, 2);
+  const path = "/api/account/devices/" + devices.find(device => !device.current).id;
+  const remove = (user, csrf = user.csrf) => fetch(f.origin + path, {
+    method: "DELETE", headers: { origin: f.origin, cookie: user.cookie, "X-CSRF-Token": csrf },
+  });
+  assert.equal((await remove(owner, "wrong")).status, 403);
+  assert.equal((await remove(other)).status, 204);
+  assert.equal((await get("/api/private", second)).status, 200);
+  assert.equal((await remove(owner)).status, 204);
+  assert.equal((await get("/api/private", second)).status, 401);
+  assert.equal((await get(bare + "v3/", "")).status, 401);
+  assert.equal((await get("/api/private", owner.cookie)).status, 200);
+});
+
+test("concurrent tab updates preserve other tabs and stale edits cannot reopen a closed tab", async t => {
+  const f = await fixture(t);
+  const owner = await f.signup("owner", f.accounts.invite().token);
+  const encode = (...tabs) => JSON.stringify({ tabs });
+  const a = { syncId: "a", url: "https://example.com/first", engine: "scramjet" };
+  const b = { syncId: "b", url: "https://example.com/second", engine: "scramjet" };
+  const save = async (base, tabs) => {
+    const response = await fetch(f.origin + "/api/account/profile", {
+      method: "PATCH",
+      headers: { origin: f.origin, cookie: owner.cookie, "Content-Type": "application/json",
+        "X-CSRF-Token": owner.csrf, "X-Account-Id": owner.user.id },
+      body: JSON.stringify({ changes: { browserTabs: tabs }, tabBase: base }),
+    });
+    assert.equal(response.status, 200);
+    return JSON.parse((await response.json()).browserTabs).tabs;
+  };
+  await save(encode(), encode(a));
+  assert.deepEqual(await save(encode(), encode(b)), [a, b]);
+  assert.deepEqual(await save(encode(a), encode()), [b]);
+  assert.deepEqual(await save(encode(a), encode({ ...a, url: "https://example.com/stale" })), [b]);
+});
+
+test("site storage revisions preserve independent edits and reject stale writes after a clear", async t => {
+  const f = await fixture(t);
+  const alice = await f.signup("alice", f.accounts.invite().token);
+  const bob = await f.signup("bob", f.accounts.invite().token);
+  const origin = "https://example.com";
+  const first = f.accounts.updateSite(alice.user.id, origin, { base: 0, changes: { one: "first" } });
+  const second = f.accounts.updateSite(alice.user.id, origin, { base: 0, changes: { one: "stale", two: "second" } });
+  assert.deepEqual(second.entries, { one: "first", two: "second" });
+  assert.equal(second.conflict, true);
+  assert.deepEqual(f.accounts.readSite(bob.user.id, origin).entries, {});
+  assert.deepEqual(f.accounts.readSite(alice.user.id, "https://other.example").entries, {});
+  assert.equal(f.accounts.updateSite(alice.user.id, origin, { base: first.revision, changes: {}, clear: true }).conflict, true);
+  const cleared = f.accounts.updateSite(alice.user.id, origin, { base: second.revision, changes: {}, clear: true });
+  assert.deepEqual(cleared.entries, {});
+  assert.equal(f.accounts.updateSite(alice.user.id, origin, { base: first.revision, changes: { one: "stale" } }).conflict, true);
+  assert.deepEqual(createAccounts({ directory: f.directory }).readSite(alice.user.id, origin).entries, {});
+});
+
+test("split API issues host-only session cookies and rejects the browsing origin", async t => {
+  const api = new URL("https://api.example.com");
+  const ui = new URL("https://app.example.com");
+  const browse = new URL("https://app.example.com:8443");
+  const f = await fixture(t, { apiOrigin: { api, ui, browse } });
+  await f.accounts.register("pilot", PASSWORD, f.accounts.invite().token);
+  const headers = { host: api.host, origin: ui.origin, "x-forwarded-proto": "https" };
+  const request = (url, { method = "GET", headers, body }) => new Promise((resolve, reject) => {
+    const req = http.request(url, { method, headers: { ...headers, ...(body ? { "content-length": Buffer.byteLength(String(body)) } : {}) } }, res => {
+      const get = name => {
+        const value = res.headers[name];
+        return Array.isArray(value) ? value[0] : value ?? null;
+      };
+      let payload = "";
+      res.setEncoding("utf8");
+      res.on("data", chunk => { payload += chunk; });
+      res.on("end", () => resolve({ status: res.statusCode, headers: { get }, text: payload }));
+    });
+    req.on("error", reject);
+    req.end(body && String(body));
+  });
+  const login = await request(f.origin + "/login", {
+    method: "POST", headers: { ...headers, "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ username: "pilot", password: PASSWORD }),
+  });
+  assert.equal(login.status, 204);
+  assert.equal(login.headers.get("access-control-allow-origin"), ui.origin);
+  assert.equal(login.headers.get("access-control-allow-credentials"), "true");
+  const value = login.headers.get("set-cookie");
+  assert.match(value, /^__Host-privaproxy_session=/);
+  assert.match(value, /; Path=\//);
+  assert.match(value, /; Secure/);
+  assert.match(value, /; HttpOnly/);
+  assert.doesNotMatch(value, /; Domain=/i);
+  const cookie = value.split(";")[0];
+  const profile = f.origin + "/api/account/profile";
+  assert.equal((await request(profile, { headers: { ...headers, cookie } })).status, 200);
+  for (const origin of [ui.origin + ":8443", "null"]) {
+    const denied = await request(profile, { headers: { ...headers, origin, cookie } });
+    assert.equal(denied.status, 403);
+    assert.equal(denied.headers.get("access-control-allow-origin"), null);
+  }
+  const preflight = await request(profile, { method: "OPTIONS", headers });
+  assert.equal(preflight.status, 204);
+  assert.equal((await request(profile, { method: "OPTIONS", headers: { ...headers, origin: ui.origin + ":8443" } })).status, 403);
+  const bootstrap = await request(f.origin + "/api/account/bootstrap.js", { headers: { ...headers, cookie } });
+  assert.equal(bootstrap.status, 200);
+  const site = f.origin + "/api/account/site-storage?origin=https%3A%2F%2Fexample.com";
+  assert.equal((await request(site, { headers: { ...headers, cookie } })).status, 200);
+  assert.equal((await request(site, { headers: { ...headers, cookie, origin: ui.origin + ":8443" } })).status, 403);
+  assert.equal((await request(site, { method: "PATCH", headers: { ...headers, cookie } })).status, 403);
+
+  const boot = JSON.parse(bootstrap.text.slice("window.PrivaAccountBootstrap=".length, -1));
+  const grantResponse = await request(f.origin + "/api/account/browser-grant", {
+    method: "POST", headers: { ...headers, cookie, "x-csrf-token": boot.csrf },
+  });
+  assert.equal(grantResponse.status, 200);
+  const { grant } = JSON.parse(grantResponse.text);
+  const workerUrl = f.origin + "/test-worker?grant=" + grant;
+  assert.equal((await request(workerUrl, { headers })).status, 403);
+  const workerHeaders = { ...headers, "sec-fetch-dest": "serviceworker" };
+  const worker = await request(workerUrl, { headers: workerHeaders });
+  assert.equal(worker.status, 200);
+  const { key } = JSON.parse(worker.text);
+  assert.notEqual(key, cookie.split("=")[1]);
+  assert.equal((await request(workerUrl, { headers: workerHeaders })).status, 403);
+  const relay = (origin, key) => request(f.origin + "/api/browse/relay", {
+    method: "POST", headers: { ...headers, origin, authorization: "Bearer " + key },
+  });
+  assert.equal((await relay(ui.origin, key)).status, 403);
+  assert.equal((await relay(browse.origin, "0".repeat(64))).status, 401);
+  assert.equal((await relay(browse.origin, key)).status, 400, "valid worker reached request parser");
+  assert.equal((await request(f.origin + "/logout", {
+    method: "POST", headers: { ...headers, cookie, "x-csrf-token": boot.csrf },
+  })).status, 204);
+  assert.equal((await relay(browse.origin, key)).status, 401, "logout revoked worker access");
+
+});
+
+test("site cookie jars isolate accounts and keep HttpOnly values out of page-readable views", async t => {
+  const f = await fixture(t);
+  const alice = await f.signup("alice", f.accounts.invite().token);
+  const bob = await f.signup("bob", f.accounts.invite().token);
+  const target = "https://example.com/account/settings";
+  const jar = f.accounts.siteCookies;
+  jar.record(alice.user.id, target, [
+    "sid=private-session-value; Secure; HttpOnly; Path=/account; SameSite=Strict",
+    "theme=dark; Secure; Path=/",
+  ], "strict");
+  assert.equal(jar.header(alice.user.id, target, "strict"), "sid=private-session-value; theme=dark");
+  assert.equal(jar.visible(alice.user.id, target), "theme=dark");
+  assert.equal(jar.header(alice.user.id, target, "none"), "");
+  assert.equal(jar.header(bob.user.id, target, "strict"), "");
+  assert.equal(jar.header(alice.user.id, "https://other.example/account", "strict"), "");
+  assert.equal(jar.header(alice.user.id, "https://example.com/", "strict"), "theme=dark");
+  assert.equal(jar.header(alice.user.id, "http://example.com/account", "strict"), "");
+  jar.record(alice.user.id, target, ["sid=script; Secure; Path=/account"], "strict", { http: false });
+  const restored = createAccounts({ directory: f.directory }).siteCookies;
+  assert.match(restored.header(alice.user.id, target, "strict"), /^sid=private-session-value;/);
+  const stored = fs.readFileSync(path.join(f.directory, alice.user.id + ".cookies.json"), "utf8");
+  assert.ok(!stored.includes("private-session-value"));
+  restored.record(alice.user.id, target, ["sid=; Max-Age=0; Path=/account; Secure; HttpOnly"], "strict");
+  assert.equal(jar.header(alice.user.id, target, "strict"), "theme=dark");
 });

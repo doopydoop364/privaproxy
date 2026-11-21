@@ -1,0 +1,101 @@
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const { Cookie, CookieJar } = require("tough-cookie");
+
+const MAX_COOKIE_BYTES = 4096;
+const MAX_JAR_BYTES = 512 * 1024;
+
+function createSiteCookies({ directory, write, userById }) {
+  const keyFile = path.join(directory, ".site-cookies.key");
+
+  function loadKey(create) {
+    if (create) {
+      try {
+        fs.writeFileSync(keyFile, crypto.randomBytes(32), { mode: 0o600, flag: "wx" });
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+      }
+    }
+    const key = fs.readFileSync(keyFile);
+    if (key.length !== 32) throw new Error("Invalid site cookie encryption key.");
+    return key;
+  }
+
+  function cookieFile(id) {
+    if (!userById(id)) throw Object.assign(new Error("Sign in first."), { status: 401 });
+    return path.join(directory, id + ".cookies.json");
+  }
+
+  function load(file, id) {
+    if (!fs.existsSync(file)) return new CookieJar(undefined, { allowSecureOnLocal: false });
+    const { nonce, tag, data } = JSON.parse(fs.readFileSync(file, "utf8"));
+    const decipher = crypto.createDecipheriv("aes-256-gcm", loadKey(false), Buffer.from(nonce, "base64"));
+    decipher.setAAD(Buffer.from(id));
+    decipher.setAuthTag(Buffer.from(tag, "base64"));
+    const plaintext = Buffer.concat([decipher.update(Buffer.from(data, "base64")), decipher.final()]);
+    return CookieJar.deserializeSync(plaintext.toString("utf8"));
+  }
+
+  function save(file, id, jar) {
+    const payload = JSON.stringify(jar.serializeSync());
+    if (Buffer.byteLength(payload) > MAX_JAR_BYTES) {
+      throw Object.assign(new Error("Synced cookie storage quota exceeded."), { status: 413 });
+    }
+    const nonce = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv("aes-256-gcm", loadKey(true), nonce);
+    cipher.setAAD(Buffer.from(id));
+    const data = Buffer.concat([cipher.update(payload, "utf8"), cipher.final()]);
+    write(file, {
+      nonce: nonce.toString("base64"),
+      tag: cipher.getAuthTag().toString("base64"),
+      data: data.toString("base64"),
+    });
+  }
+
+  function cookieUrl(target) {
+    const url = new URL(target);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+      throw Object.assign(new Error("Invalid cookie URL."), { status: 400 });
+    }
+    return url;
+  }
+
+  function context(value) {
+    if (!["strict", "lax", "none"].includes(value)) throw new Error("Cookie request context is required.");
+    return value;
+  }
+
+  function header(id, target, sameSiteContext) {
+    const file = cookieFile(id);
+    return load(file, id).getCookieStringSync(cookieUrl(target), { sameSiteContext: context(sameSiteContext) });
+  }
+
+  function visible(id, target) {
+    const file = cookieFile(id);
+    return load(file, id).getCookieStringSync(cookieUrl(target), { http: false });
+  }
+
+  function record(id, target, values, sameSiteContext, { http = true } = {}) {
+    const file = cookieFile(id);
+    const url = cookieUrl(target);
+    const options = { http, sameSiteContext: context(sameSiteContext), ignoreError: true };
+    const jar = load(file, id);
+    let changed = false;
+    for (const value of values.slice(0, 128)) {
+      if (typeof value !== "string" || Buffer.byteLength(value) > MAX_COOKIE_BYTES) continue;
+      const cookie = Cookie.parse(value);
+      if (!cookie || cookie.sameSite === "none" && !cookie.secure || cookie.secure && url.protocol !== "https:") continue;
+      // Browsers default omitted SameSite to Lax when sending cookies.
+      cookie.sameSite ||= "lax";
+      if (jar.setCookieSync(cookie, url, options)) changed = true;
+    }
+    if (changed) save(file, id, jar);
+  }
+
+  return { header, visible, record };
+}
+
+module.exports = { createSiteCookies };

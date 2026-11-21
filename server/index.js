@@ -1,7 +1,7 @@
 const http = require("http");
 const path = require("path");
 const fs = require("node:fs");
-const { basePath, htmlPaths } = require("./paths");
+const { basePath, htmlPaths, splitHtml } = require("./paths");
 const express = require("express");
 const cors = require("cors");
 
@@ -9,11 +9,41 @@ const proxyRegistry = require("./proxies/registry");
 const youtubeRoutes = require("./youtube/routes");
 const privasearch = require("./privasearch");
 const accounts = process.env.PRIVAPROXY_ACCOUNTS === "1" ? require("./accounts").createAccounts() : null;
-const auth = require("./auth").createAuth(undefined, { accounts });
+const apiOrigin = require("./api-origin").apiOriginConfig(process.env);
+if (apiOrigin && !accounts) throw new Error("Split API mode requires PrivaProxy accounts.");
+const auth = require("./auth").createAuth(undefined, { accounts, apiOrigin });
+const relayStatus = apiOrigin?.browse ? require("./site-relay").createRelayStatus() : null;
 auth.setBareEndpoints(proxyRegistry.listWithStatus().map((entry) => entry.bareEndpoint));
 
 const app = express();
 const site = express();
+if (apiOrigin?.browse) require("./browse-origin").mountBrowseOrigin(site, apiOrigin, auth);
+if (apiOrigin) {
+  const ui = express.Router();
+  auth.mount(ui, { ui: true });
+  ui.get(["/", "/index.html"], (_req, res) => {
+    const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
+    res.type("html").send(splitHtml(htmlPaths(html), apiOrigin));
+  });
+  ui.use("/vendor/hls", express.static(path.dirname(require.resolve("hls.js"))));
+  for (const directory of ["js", "css"]) {
+    ui.use("/" + directory, express.static(path.join(__dirname, "../public", directory)));
+  }
+  ui.use((_req, res) => res.sendStatus(404));
+  site.use(basePath || "/", (req, res, next) => {
+    if (req.headers.host !== apiOrigin.ui.host) return next();
+    if (apiOrigin.browse?.hostname === apiOrigin.ui.hostname && !req.socket.encrypted &&
+        req.headers["x-privanet-edge-port"] !== (apiOrigin.ui.port || "443")) {
+      return res.sendStatus(403);
+    }
+    return ui(req, res, next);
+  });
+  app.use((req, _res, next) => {
+    if (/^\/(?:account|youtube|privasearch|auth)(?:\/|\?|$)|^\/proxies(?:\?|$)/.test(req.url) &&
+        req.path !== "/account") req.url = "/api" + req.url;
+    next();
+  });
+}
 if (basePath) {
   site.use(basePath, app);
   site.get("/", (_req, res) => res.redirect(302, basePath));
@@ -30,8 +60,9 @@ if (!auth.enabled) app.use(cors());
 
 // --- API routes ---
 app.get("/api/auth/status", (_req, res) => res.json({ enabled: auth.enabled }));
-app.get("/api/proxies", (req, res) => {
+app.get("/api/proxies", async (req, res) => {
   if (auth.enabled) res.set("Cache-Control", "no-store");
+  if (relayStatus) return res.json([await relayStatus()]);
   res.json(proxyRegistry.listWithStatus().map(entry => ({
     ...entry, bareEndpoint: auth.bareEndpoint(req, entry.bareEndpoint),
   })));
@@ -72,7 +103,7 @@ server.listen(PORT, HOST, () => {
   // this has to start after we're actually listening.
   const loopback = address.family === "IPv6" ? "[::1]" : "127.0.0.1";
   const checkHost = address.address === "0.0.0.0" || address.address === "::" ? loopback : host;
-  proxyRegistry.startLatencyChecks(`http://${checkHost}:${address.port}`, auth);
+  if (!relayStatus) proxyRegistry.startLatencyChecks(`http://${checkHost}:${address.port}`, auth);
 });
 
 // The command-line launcher uses the server to report bind errors.

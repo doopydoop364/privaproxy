@@ -2,10 +2,10 @@
 // youtube.js so they can be unit tested with `npm test` (node --test) and reused as-is
 // in the browser (they attach to window.YtPure there).
 (function (root, factory) {
-  const api = factory(root.PrivaPath || (path => path));
+  const api = factory(root.PrivaPath || (path => path), root.PrivaSplit?.apiOrigin);
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.YtPure = api;
-})(typeof self !== "undefined" ? self : this, function (appPath) {
+})(typeof self !== "undefined" ? self : this, function (appPath, apiOrigin) {
   "use strict";
 
   const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
@@ -67,6 +67,9 @@
     ? appPath(`/api/youtube/thumbnail/${id}/${size}.jpg`) : "";
   const safeImageUrl = (url) => {
     const prefix = appPath("/");
+    if (apiOrigin && typeof url === "string" && url.startsWith(apiOrigin + (prefix === "/" ? "" : prefix) + "/youtube/")) {
+      url = "/api" + url.slice(apiOrigin.length + (prefix === "/" ? 0 : prefix.length));
+    }
     const local = prefix !== "/" && typeof url === "string" && url.startsWith(prefix + "/") ? url.slice(prefix.length) : url;
     if (THUMB_RE.test(local || "") || CHANNEL_IMAGE_RE.test(local || "")) return appPath(local);
     const old = OLD_THUMB_RE.exec(url || "");

@@ -19,7 +19,8 @@
     "@tomphttp/bare-server-node": "^2.0.6",
     "cors": "^2.8.6",
     "express": "^5.2.1",
-    "hls.js": "^1.7.3"
+    "hls.js": "^1.7.3",
+    "tough-cookie": "^6.1.0"
   },
   "allowScripts": {
     "@mercuryworkshop/scramjet@1.1.0": true

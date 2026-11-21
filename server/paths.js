@@ -15,4 +15,15 @@ function htmlPaths(html) {
     .replace(/\b(href|src|action)="(\/(?!\/)[^"]*)"/g, (_all, attribute, value) => `${attribute}="${appPath(value)}"`);
   return links.replace("<head>", `<head><meta name="privaproxy-base" content="${basePath}"><script src="${appPath("/js/base-path.js")}"></script>`);
 }
-module.exports = { basePath, appPath, htmlPaths, normalizeBasePath };
+function splitHtml(html, { api, browse }) {
+  const apiMetadata = `<meta name="privaproxy-api" content="${api.origin}">`;
+  const browseMetadata = browse ? `<meta name="privaproxy-browse" content="${browse.origin}">` : "";
+  const baseScript = `<script src="${appPath("/js/base-path.js")}"></script>`;
+  const settings = apiMetadata + browseMetadata + `<script src="${appPath("/js/split-api.js")}"></script>`;
+  const legacyScripts = ["/uv/uv.bundle.js", "/uv/uv.config.js", "/scramjet/scramjet.all.js"];
+  for (const source of legacyScripts) html = html.replace(`<script src="${appPath(source)}"></script>`, "");
+  return html.replace(baseScript, baseScript + settings)
+    .replace(`src="${appPath("/api/account/bootstrap.js")}"`, `src="${api.origin + appPath("/account/bootstrap.js")}" crossorigin="use-credentials"`);
+}
+
+module.exports = { basePath, appPath, htmlPaths, normalizeBasePath, splitHtml };

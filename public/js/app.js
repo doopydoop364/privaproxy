@@ -1,4 +1,5 @@
-const { BareMuxConnection } = await import(window.PrivaPath("/baremux/index.mjs"));
+const splitBrowser = window.PrivaSplit?.browseOrigin;
+const { BareMuxConnection } = splitBrowser ? {} : await import(window.PrivaPath("/baremux/index.mjs"));
 
 // ---------- Tab switching ----------
 document.querySelectorAll(".tab").forEach((tab) => {
@@ -144,7 +145,10 @@ async function refreshProxies() {
 }
 
 proxyPicker.addEventListener("change", () => refreshProxies());
-document.getElementById("proxyRetry")?.addEventListener("click", () => location.reload());
+document.getElementById("proxyRetry")?.addEventListener("click", () => {
+  if (splitBrowser) sessionStorage.removeItem("privaproxy.worker-account");
+  location.reload();
+});
 
 async function setupProxy() {
   bareMuxConnection = new BareMuxConnection(window.PrivaPath("/baremux/worker.js"));
@@ -165,7 +169,7 @@ async function setupProxy() {
   // the server re-measures (DEFAULT_INTERVAL_MS in server/proxies/latency.js).
   setInterval(refreshProxies, PROXY_REFRESH_MS);
 }
-const transportReady = setupProxy().then(() => true).catch((err) => {
+const transportReady = splitBrowser ? Promise.resolve(true) : setupProxy().then(() => true).catch((err) => {
   console.error("Proxy setup failed:", err);
   proxyMessage("Could not connect to the proxy.", true);
   proxyDot.className = "proxy-dot offline";
@@ -201,6 +205,11 @@ const uvOption = enginePicker.querySelector('option[value="uv"]');
 uvOption.disabled = true;
 uvOption.textContent = "Ultraviolet (loading…)";
 const uvReady = (async () => {
+  if (splitBrowser) {
+    uvOption.textContent = "Ultraviolet (device-local)";
+    await Promise.resolve();
+    return scramjetReady;
+  }
   try {
     if (!await transportReady) throw new Error("Proxy transport is unavailable.");
     await registerWorker(window.PrivaPath("/uv/sw.js"), __uv$config.prefix);
@@ -227,6 +236,53 @@ scramjetOption.textContent = "Scramjet (loading…)";
 
 async function setupScramjet() {
   try {
+    if (splitBrowser) {
+      const boot = window.PrivaAccountBootstrap;
+      if (!boot?.user) return false;
+      const current = new URL(location.href);
+      if (current.searchParams.get("browser") === "ready") {
+        current.searchParams.delete("browser");
+        history.replaceState(null, "", current);
+        sessionStorage.setItem("privaproxy.worker-account", boot.browserSession);
+      }
+      if (sessionStorage.getItem("privaproxy.worker-account") !== boot.browserSession) {
+        const response = await fetch(window.PrivaPath("/api/account/browser-grant"), {
+          method: "POST", headers: { "X-CSRF-Token": boot.csrf },
+        });
+        if (!response.ok) throw new Error("Could not start the synced browser.");
+        const { grant, uvGrant } = await response.json();
+        const frame = document.createElement("iframe");
+        frame.hidden = true;
+        frame.title = "PrivaProxy browser setup";
+        frame.src = splitBrowser + window.PrivaPath("/scramjet/relay-setup") + "#" +
+          new URLSearchParams({ grant, uvGrant, account: boot.user.id });
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => finish(new Error("Browser setup timed out.")), 20000);
+          function finish(error) {
+            clearTimeout(timer);
+            window.removeEventListener("message", receive);
+            frame.remove();
+            if (error) reject(error);
+            else resolve();
+          }
+          function receive(event) {
+            if (event.origin !== splitBrowser || event.source !== frame.contentWindow ||
+                event.data?.privaproxy !== "browser-setup") return;
+            finish(event.data.ready ? null : new Error(event.data.error || "Could not start the synced browser."));
+          }
+          window.addEventListener("message", receive);
+          document.body.append(frame);
+        });
+        sessionStorage.setItem("privaproxy.worker-account", boot.browserSession);
+      }
+      uvOption.disabled = false;
+      scramjetOption.disabled = false;
+      scramjetOption.textContent = "Scramjet";
+      enginePicker.value = "scramjet";
+      proxyPicker.hidden = true;
+      proxyDot.hidden = true;
+      return true;
+    }
     if (!await transportReady) throw new Error("Proxy transport is unavailable.");
     const { ScramjetController } = $scramjetLoadController();
     scramjetController = new ScramjetController({
@@ -246,6 +302,7 @@ async function setupScramjet() {
   } catch (err) {
     console.error("Scramjet setup failed:", err);
     scramjetOption.textContent = "Scramjet (unavailable)";
+    if (splitBrowser) proxyMessage("Could not start the synced browser.", true);
     scramjetController = null;
     return false;
   }
@@ -402,13 +459,16 @@ function syncTabOrderFromDom() {
 // Restoring a history entry loads a fresh document, as goHistory does.
 const TABS_KEY = "browserTabs";
 const TABS_MAX = 20;
+const TAB_FOCUS_KEY = window.PrivaAccount ? "privaproxy.focusedTab." + window.PrivaAccount.user.id : null;
 const HISTORY_MAX = 50;
 const closedTabs = [];
+let restoringTabs = true;
+let lastTabSnapshot;
 const reopenTabBtn = document.getElementById("reopenTabBtn");
 
 function tabSnapshot(t) {
   return {
-    engine: t.engine, url: t.realUrl,
+    syncId: t.syncId, engine: t.engine, url: t.realUrl,
     history: t.history.slice(-HISTORY_MAX),
     historyIndex: Math.max(0, t.historyIndex - Math.max(0, t.history.length - HISTORY_MAX)),
   };
@@ -422,13 +482,23 @@ function safeSavedUrl(url) {
 function saveTabs() {
   try {
     const snapshot = tabs.filter((t) => t.realUrl).slice(-TABS_MAX);
-    window.PrivaStorage.setItem(
-      TABS_KEY,
-      JSON.stringify({
-        tabs: snapshot.map(tabSnapshot),
-        activeIndex: snapshot.findIndex((t) => t.id === activeTabId),
-      })
-    );
+    const activeIndex = snapshot.findIndex(t => t.id === activeTabId);
+    const account = window.PrivaAccount;
+    if (account) {
+      if (restoringTabs) return;
+      try {
+        const selected = snapshot[activeIndex];
+        if (selected?.syncId) sessionStorage.setItem(TAB_FOCUS_KEY, selected.syncId);
+        else sessionStorage.removeItem(TAB_FOCUS_KEY);
+      } catch { /* session storage can be unavailable */ }
+      const next = JSON.stringify({ tabs: snapshot.map(tabSnapshot) });
+      if (lastTabSnapshot !== next) {
+        account.saveTabs(next, lastTabSnapshot);
+        lastTabSnapshot = next;
+      }
+    } else {
+      window.PrivaStorage.setItem(TABS_KEY, JSON.stringify({ tabs: snapshot.map(tabSnapshot), activeIndex }));
+    }
   } catch {
     /* storage unavailable: tabs just won't persist */
   }
@@ -456,7 +526,7 @@ function readSavedTabs() {
       if (!history.length || history[historyIndex] !== t.url) {
         history.splice(historyIndex + 1); history.push(t.url); historyIndex = history.length - 1;
       }
-      list.push({ engine: t.engine, url: t.url, history, historyIndex });
+      list.push({ syncId: t.syncId || "legacy-" + i, engine: t.engine, url: t.url, history, historyIndex });
     });
     const tabs = list.slice(0, TABS_MAX);
     if (!tabs.length) return null;
@@ -466,10 +536,46 @@ function readSavedTabs() {
   }
 }
 
+const syncedTabs = document.getElementById("syncedTabs");
+if (syncedTabs && window.PrivaAccount) {
+  const list = document.getElementById("syncedTabList");
+  const empty = document.getElementById("syncedTabsEmpty");
+  function showSyncedTabs() {
+    const saved = readSavedTabs()?.tabs || [];
+    list.replaceChildren();
+    empty.hidden = saved.length > 0;
+    for (const snapshot of saved) {
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = snapshot.url;
+      button.addEventListener("click", async () => {
+        if (snapshot.engine === "scramjet") await scramjetReady;
+        await uvReady;
+        const engine = snapshot.engine === "scramjet" && scramjetOption.disabled ? "uv" : snapshot.engine;
+        const existing = tabs.find(tab => tab.syncId === snapshot.syncId);
+        if (existing) setActiveTab(existing.id);
+        else createTab(snapshot.url, engine, snapshot);
+        syncedTabs.open = false;
+      });
+      item.appendChild(button);
+      list.appendChild(item);
+    }
+  }
+  syncedTabs.hidden = false;
+  syncedTabs.addEventListener("toggle", () => {
+    if (syncedTabs.open) showSyncedTabs();
+  });
+  window.addEventListener("storage", event => {
+    if (syncedTabs.open && event.key === TABS_KEY) showSyncedTabs();
+  });
+}
+
 // Recreates the tabs open at the end of the last session, or -- if there's
 // nothing saved, storage is unavailable, or it's the first visit -- falls
 // back to the usual single empty tab.
 async function restoreTabs() {
+  if (splitBrowser && !await scramjetReady) return;
   const saved = readSavedTabs();
   if (!saved) {
     createTab();
@@ -490,7 +596,13 @@ async function restoreTabs() {
     return createTab(t.url, engine, t);
   });
 
-  const active = restored[saved.activeIndex];
+  let active = restored[saved.activeIndex];
+  if (TAB_FOCUS_KEY) {
+    try {
+      const focused = sessionStorage.getItem(TAB_FOCUS_KEY);
+      active = restored.find(tab => tab.syncId === focused) || active;
+    } catch { /* keep the initial selection */ }
+  }
   if (active) setActiveTab(active.id);
 }
 
@@ -613,7 +725,7 @@ function renderBookmarks() {
 
 function createTab(initialTarget, engine, snapshot) {
   const id = `tab-${++tabCounter}`;
-  engine = engine || enginePicker.value; // "uv" or "scramjet" -- fixed for this tab's life
+  engine = engine || enginePicker.value || (splitBrowser ? "scramjet" : "uv"); // "uv" or "scramjet" -- fixed for this tab's life
 
   const tabEl = document.createElement("div");
   tabEl.className = "browser-tab tab-enter"; // starts hidden, animates in below
@@ -644,7 +756,24 @@ function createTab(initialTarget, engine, snapshot) {
   let iframeEl;
   let scramjetFrame = null;
 
-  if (engine === "scramjet" && scramjetController) {
+  if (splitBrowser) {
+    iframeEl = document.createElement("iframe");
+    iframeEl.className = "browser-frame";
+    iframeEl.title = "Proxied browser tab (" + (engine === "uv" ? "Ultraviolet" : "Scramjet") + ")";
+    iframeEl.setAttribute("sandbox", "allow-same-origin allow-scripts allow-forms allow-downloads allow-popups");
+    iframeEl.hidden = true;
+    frameWrap.appendChild(iframeEl);
+    const go = url => {
+      const target = new URL(url);
+      const hash = target.hash ? "#" + encodeURIComponent(target.hash.slice(1)) : "";
+      target.hash = "";
+      let encoded = encodeURIComponent(target.href);
+      if (engine === "uv") encoded = encodeURIComponent([...target.href].map((char, index) =>
+        index % 2 ? String.fromCharCode(char.charCodeAt(0) ^ 2) : char).join(""));
+      iframeEl.src = splitBrowser + window.PrivaPath("/" + engine + "/service/") + encoded + hash;
+    };
+    scramjetFrame = { frame: iframeEl, go, reload: () => go(getTab(id).realUrl) };
+  } else if (engine === "scramjet" && scramjetController) {
     // Scramjet manages its own iframe creation/navigation/history via this
     // frame object -- .frame is the real underlying <iframe>, which we
     // treat the same as a plain UV iframe everywhere else (hide/show,
@@ -667,9 +796,10 @@ function createTab(initialTarget, engine, snapshot) {
 
   const tab = {
     id,
+    syncId: snapshot?.syncId || globalThis.crypto?.randomUUID?.(),
     tabEl,
     iframeEl,
-    engine: scramjetFrame ? "scramjet" : "uv",
+    engine: splitBrowser ? engine : scramjetFrame ? "scramjet" : "uv",
     scramjetFrame,
     realUrl: null,
     history: snapshot?.history?.slice() || [],
@@ -763,7 +893,7 @@ function setTabLoading(tab, loading) {
 function reloadTab(tab) {
   if (!tab || !tab.realUrl) return;
   setTabLoading(tab, true);
-  if (tab.engine === "scramjet") {
+  if (splitBrowser || tab.engine === "scramjet") {
     tab.scramjetFrame.reload();
   } else {
     try {
@@ -860,7 +990,7 @@ async function navigateTab(id, rawTarget) {
   tab.realUrl = target; // optimistic; corrected once the navigation actually resolves
   setTabLoading(tab, true);
 
-  if (tab.engine === "scramjet") {
+  if (splitBrowser || tab.engine === "scramjet") {
     tab.scramjetFrame.go(target); // urlchange listener handles the rest
   } else {
     tab.iframeEl.src = __uv$config.prefix + __uv$config.encodeUrl(target);
@@ -906,7 +1036,7 @@ function goHistory(tab, direction) {
   setTabFavicon(tab, DEFAULT_FAVICON);
   setTabLoading(tab, true);
 
-  if (tab.engine === "scramjet") {
+  if (splitBrowser || tab.engine === "scramjet") {
     tab.scramjetFrame.go(target); // NOT .back()/.forward() -- see comment above
   } else {
     tab.iframeEl.src = __uv$config.prefix + __uv$config.encodeUrl(target);
@@ -941,7 +1071,7 @@ function onFrameLoad(id) {
   if (!tab) return;
   setTabLoading(tab, false);
 
-  const decoded = tab.engine === "uv" ? decodeFrameUrl(tab.iframeEl.contentWindow) : null;
+  const decoded = !splitBrowser && tab.engine === "uv" ? decodeFrameUrl(tab.iframeEl.contentWindow) : null;
   if (decoded) {
     applyDecodedUrl(tab, decoded);
 
@@ -1006,13 +1136,27 @@ function onScramjetUrlChange(id, url) {
   if (tab.id === activeTabId) updateNavButtons();
 }
 
+if (splitBrowser) window.addEventListener("message", event => {
+  if (event.origin !== splitBrowser) return;
+  const tab = tabs.find(current => current.iframeEl.contentWindow === event.source);
+  if (!tab) return;
+  if (event.data?.privaproxy === "navigation" && safeSavedUrl(event.data.url)) {
+    onScramjetUrlChange(tab.id, event.data.url);
+  }
+  if (event.data?.privaproxy === "site-sync" && tab.id === activeTabId) {
+    if (event.data.state === "conflict") proxyMessage("This site changed on another device. The saved values were restored.");
+    if (event.data.state === "pending") proxyMessage("Could not sync this site's data yet.");
+    if (event.data.state === "saved") proxyMessage("");
+  }
+});
+
 newTabBtn.addEventListener("click", () => createTab());
 function reopenClosedTab() {
   const snapshot = closedTabs.pop();
   if (!snapshot) return;
   reopenTabBtn.disabled = closedTabs.length === 0;
   const engine = snapshot.engine === "scramjet" && scramjetOption.disabled ? "uv" : snapshot.engine;
-  createTab(snapshot.url, engine, snapshot);
+  createTab(snapshot.url, engine, { ...snapshot, syncId: undefined });
 }
 reopenTabBtn.addEventListener("click", reopenClosedTab);
 document.addEventListener("keydown", (event) => {
@@ -1060,4 +1204,7 @@ window.privaproxyBrowse = (target) => {
   else navigateTab(activeTabId, target);
 };
 
-restoreTabs(); // the tabs open at the end of the last session, or one empty tab
+restoreTabs().finally(() => {
+  lastTabSnapshot = JSON.stringify({ tabs: tabs.filter(t => t.realUrl).slice(-TABS_MAX).map(tabSnapshot) });
+  restoringTabs = false;
+});

@@ -49,7 +49,7 @@ module.exports = {
   name: "Ultraviolet (built-in)",
   bareServers, // exposed so registry.js can list them + latency.js can test them
 
-  mount(app, server, auth) {
+  mountAssets(app) {
     // Serve our own uv.config.js override FIRST (tells UV where the bare
     // server is). This must come before the dist folder below, because
     // the package ships its own generic uv.config.js (prefix: "/service/")
@@ -69,6 +69,10 @@ module.exports = {
     app.use("/baremux/", express.static(bareMuxDist));
     app.use("/baremod/", express.static(bareModDist));
 
+  },
+
+  mount(app, server, auth) {
+    this.mountAssets(app);
     // Route each request to whichever bare server instance actually owns
     // its path (e.g. "/bare/..." vs "/bare2/..."); let anything else fall
     // through to Express normally.
