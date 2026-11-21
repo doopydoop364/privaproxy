@@ -6,7 +6,7 @@ const { promisify } = require("node:util");
 const { createSiteCookies } = require("./site-cookies");
 const { createSiteRelay } = require("./site-relay");
 const scrypt = promisify(crypto.scrypt);
-const KEYS = new Set(["browserTabs", "browserBookmarks", "privaproxy.searchEngine", "statusInterval", "ytHistory", "ytRecommendations", "ytChannelInfo", "ytHomeAlgo", "ytSubs", "ytSavedLists", "ytQuality", "ytCaptionLang", "ytCaptionStyle", "ytSponsor", "ytResume", "ytTheater", "ytHlsChoice", "ytVolume", "ytMuted", "ytSpeed"]);
+const KEYS = new Set(["browserTabs", "browserBookmarks", "browserBookmarkFolders", "privaproxy.searchEngine", "statusInterval", "ytHistory", "ytRecommendations", "ytChannelInfo", "ytHomeAlgo", "ytSubs", "ytSavedLists", "ytQuality", "ytCaptionLang", "ytCaptionStyle", "ytSponsor", "ytResume", "ytTheater", "ytHlsChoice", "ytVolume", "ytMuted", "ytSpeed"]);
 const MAX_PROFILE_BYTES = 1024 * 1024;
 const hashToken = token => crypto.createHash("sha256").update(token).digest("hex");
 class AccountError extends Error {

@@ -609,7 +609,41 @@ function applyDecodedUrl(tab, decoded) {
 // already fetched through the proxy -- never an external image URL, same as
 // tab pills already only ever hold data: URIs here).
 const BOOKMARKS_KEY = "browserBookmarks";
+const BOOKMARK_FOLDERS_KEY = "browserBookmarkFolders";
 const BOOKMARKS_MAX = 200;
+let bookmarkFolderFilter = "all";
+
+function readBookmarkFolders() {
+  try {
+    const folders = JSON.parse(window.PrivaStorage.getItem(BOOKMARK_FOLDERS_KEY) || "[]");
+    return Array.isArray(folders) ? folders.filter(name => typeof name === "string").slice(0, 50) : [];
+  } catch { return []; }
+}
+
+function writeBookmarkFolders(folders) {
+  try { window.PrivaStorage.setItem(BOOKMARK_FOLDERS_KEY, JSON.stringify([...new Set(folders)].slice(0, 50))); } catch { /* storage unavailable */ }
+}
+
+function renderBookmarkFolders() {
+  const filter = document.getElementById("bookmarkFolderFilter");
+  if (!filter) return;
+  const folders = readBookmarkFolders();
+  filter.replaceChildren();
+  for (const [value, label] of [["all", "All folders"], ["", "Unfiled"], ...folders.map(folder => [folder, folder])]) {
+    const option = document.createElement("option"); option.value = value; option.textContent = label; filter.append(option);
+  }
+  if (!["all", "", ...folders].includes(bookmarkFolderFilter)) bookmarkFolderFilter = "all";
+  filter.value = bookmarkFolderFilter;
+}
+
+document.getElementById("bookmarkFolderFilter")?.addEventListener("change", event => { bookmarkFolderFilter = event.target.value; renderBookmarks(); });
+document.getElementById("bookmarkNewFolder")?.addEventListener("click", () => {
+  const name = prompt("Name this bookmark folder")?.trim();
+  if (!name) return;
+  const folders = readBookmarkFolders();
+  if (name.length > 40 || folders.some(folder => folder.toLowerCase() === name.toLowerCase())) { alert("Use a unique folder name of 40 characters or fewer."); return; }
+  folders.push(name); writeBookmarkFolders(folders); bookmarkFolderFilter = name; renderBookmarkFolders(); renderBookmarks();
+});
 
 function readBookmarks() {
   try {
@@ -660,16 +694,18 @@ function updateBookmarkBtn() {
 // The empty-state page shown for a tab with nothing loaded: your bookmarks if
 // you have any (click to open, × to remove), or the plain hint otherwise.
 function renderBookmarks() {
-  const list = readBookmarks();
-  emptyDefault.hidden = list.length > 0;
-  bookmarksPanel.hidden = list.length === 0;
-  if (!list.length) return;
+  const all = readBookmarks();
+  const list = all.filter(bookmark => bookmarkFolderFilter === "all" || (bookmark.folder || "") === bookmarkFolderFilter);
+  emptyDefault.hidden = all.length > 0;
+  bookmarksPanel.hidden = all.length === 0;
+  renderBookmarkFolders();
 
   bookmarksGrid.replaceChildren();
   for (const b of list) {
-    const card = document.createElement("button");
-    card.type = "button";
+    const card = document.createElement("div");
     card.className = "bookmark-card";
+    card.tabIndex = 0;
+    card.setAttribute("role", "group");
     card.title = b.url;
 
     const icon = document.createElement("img");
@@ -689,7 +725,16 @@ function renderBookmarks() {
     text.append(title, host);
     card.appendChild(text);
 
-    card.addEventListener("click", () => navigateTab(activeTabId, b.url));
+    const open = document.createElement("button"); open.type = "button"; open.className = "bookmark-open";
+    open.textContent = "Open"; open.addEventListener("click", () => navigateTab(activeTabId, b.url));
+    card.addEventListener("keydown", event => { if (event.key === "Enter" && event.target === card) navigateTab(activeTabId, b.url); });
+
+    const move = document.createElement("select"); move.className = "bookmark-move"; move.setAttribute("aria-label", `Folder for ${b.title || hostnameOf(b.url)}`);
+    for (const [value, label] of [["", "Unfiled"], ...readBookmarkFolders().map(folder => [folder, folder])]) {
+      const option = document.createElement("option"); option.value = value; option.textContent = label; move.append(option);
+    }
+    move.value = b.folder || "";
+    move.addEventListener("change", () => { const updated = readBookmarks(); const item = updated.find(bookmark => bookmark.url === b.url); if (item) { item.folder = move.value; writeBookmarks(updated); renderBookmarks(); } });
 
     const remove = document.createElement("button");
     remove.type = "button";
@@ -698,16 +743,17 @@ function renderBookmarks() {
     remove.title = "Remove bookmark";
     remove.setAttribute("aria-label", "Remove bookmark");
     remove.addEventListener("click", (e) => {
-      e.stopPropagation(); // don't also trigger the card's own click (navigate)
+      e.stopPropagation();
       writeBookmarks(readBookmarks().filter((x) => x.url !== b.url));
       updateBookmarkBtn();
       renderBookmarks();
     });
-    card.appendChild(remove);
+    card.append(open, move, remove);
 
     bookmarksGrid.appendChild(card);
   }
 }
+renderBookmarkFolders();
 
 function createTab(initialTarget, engine, snapshot, activate = true) {
   const id = `tab-${++tabCounter}`;
