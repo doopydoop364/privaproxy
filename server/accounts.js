@@ -259,6 +259,15 @@ function createAccounts({ directory = process.env.PRIVAPROXY_DATA_DIR || path.jo
     const cookies = await siteCookies.clearForHost(id, new URL(origin).hostname);
     return { origin, revision: storage.revision, cookiesRemoved: cookies };
   }
-  return { login, register, invite, invitation, changePassword, profile, patchProfile, readSite, updateSite, listSiteData, clearSiteData, siteCookies, siteRelay: createSiteRelay(siteCookies), publicSignup, publicUser, userById, directory };
+  function clearAllSiteData(id) {
+    let state = readSites(id);
+    const origins = Object.keys(state.origins);
+    for (const origin of origins) {
+      state = readSites(id);
+      updateSite(id, origin, { base: state.revision, changes: {}, clear: true });
+    }
+    return { originsCleared: origins.length, cookiesRemoved: siteCookies.clearAll(id) };
+  }
+  return { login, register, invite, invitation, changePassword, profile, patchProfile, readSite, updateSite, listSiteData, clearSiteData, clearAllSiteData, siteCookies, siteRelay: createSiteRelay(siteCookies), publicSignup, publicUser, userById, directory };
 }
 module.exports = { createAccounts, AccountError, KEYS };

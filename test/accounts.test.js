@@ -231,6 +231,13 @@ test("site data controls list synced storage and cookies, then clear only cookie
   const stale = f.accounts.updateSite(user.user.id, origin, { base: before.revision, changes: { stale: "must not return" } });
   assert.equal(stale.conflict, true);
   assert.deepEqual(stale.entries, {});
+  const other = "https://another.example";
+  f.accounts.updateSite(user.user.id, other, { base: stale.revision, changes: { pref: "x" } });
+  f.accounts.siteCookies.record(user.user.id, other + "/", ["sid=other; Secure; Path=/"], "strict");
+  const all = f.accounts.clearAllSiteData(user.user.id);
+  assert.equal(all.originsCleared, 2);
+  assert.equal(all.cookiesRemoved, 1);
+  assert.deepEqual(await f.accounts.listSiteData(user.user.id), []);
 });
 
 test("split API issues host-only session cookies and rejects the browsing origin", async t => {

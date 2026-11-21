@@ -10,6 +10,9 @@ document.querySelectorAll(".tab").forEach((tab) => {
     document.getElementById(`view-${tab.dataset.view}`).classList.add("is-active");
   });
 });
+if (new URLSearchParams(location.search).get("view") === "privacy") {
+  document.querySelector('.tab[data-view="privacy"]')?.click();
+}
 
 // ---------- Proxy dropdown + bare-mux setup ----------
 // As of Ultraviolet v3, the service worker doesn't talk to a bare server

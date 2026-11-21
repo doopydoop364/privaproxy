@@ -168,6 +168,19 @@ button {
 
 /* ---------- Service status ---------- */
 .status-view { overflow-y: auto; gap: 14px; }
+.privacy-view { overflow-y: auto; gap: 14px; }
+.privacy-view h1, .privacy-view h2, .privacy-view p { margin: 0; }
+.privacy-view h1 { font-size: 24px; }
+.privacy-view h2 { font-size: 17px; }
+.privacy-view .status-card { display: flex; flex-direction: column; gap: 12px; }
+.privacy-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.privacy-site-row, .privacy-device-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.privacy-site-info { min-width: 0; overflow-wrap: anywhere; }
+.privacy-site-info small { display: block; color: var(--muted); margin-top: 3px; }
+.privacy-view button, .privacy-view a { cursor: pointer; }
+.privacy-view :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.privacy-view .danger-button { align-self: flex-start; border-color: #b44343; }
+.privacy-view .danger-button:hover { background: #7d2525; }
 .status-view h1, .status-view h2, .status-view p { margin: 0; }
 .status-view h1 { font-size: 24px; }
 .status-view h2 { font-size: 17px; }

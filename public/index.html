@@ -16,6 +16,7 @@
       <button class="tab is-active" data-view="browser" role="tab">Browser</button>
       <button class="tab" data-view="search" role="tab">Search</button>
       <button class="tab" data-view="youtube" role="tab">YouTube</button>
+      <button class="tab" data-view="privacy" role="tab">Privacy</button>
       <button class="tab" data-view="status" role="tab">Status</button>
     </nav>
 
@@ -184,6 +185,26 @@
     <div id="ytFeeds"></div>
   </section>
 
+  <section id="view-privacy" class="view privacy-view">
+    <div class="status-heading"><h1>Privacy &amp; account</h1><a href="/account">Account settings</a></div>
+    <p class="status-muted">Manage browser data shared by your signed-in devices and review account sessions.</p>
+    <div class="status-grid">
+      <section class="status-card">
+        <div class="status-heading"><h2>Synced site data</h2><button id="privacyRefresh" type="button">Refresh</button></div>
+        <p id="privacySummary" class="status-muted" role="status">Loading synced site data…</p>
+        <ul id="privacySites" class="privacy-list"></ul>
+        <button id="privacyClearAll" class="danger-button" type="button">Clear all synced site data</button>
+        <p class="status-muted">This removes synced local storage and cookies. Websites may sign you out. Cookies for a parent domain can be shared with its subdomains.</p>
+      </section>
+      <section class="status-card">
+        <h2>Signed-in browsers</h2>
+        <p class="status-muted">Last successful sync is recent activity, not a live online indicator.</p>
+        <ul id="privacyDevices" class="privacy-list"><li>Loading browsers…</li></ul>
+        <p id="privacyDeviceStatus" class="status-muted" role="status"></p>
+      </section>
+    </div>
+  </section>
+
   <section id="view-status" class="view status-view">
     <div class="status-heading"><h1>Service status</h1>
       <a id="statusLogin" href="/login" hidden>Sign in</a>
@@ -232,6 +253,7 @@
   <script src="/js/ytlearning.js"></script>
   <script src="/js/recommendations.js"></script>
   <script src="/js/status.js"></script>
+  <script src="/js/privacy.js"></script>
   <script src="/js/youtube.js"></script>
 </body>
 </html>

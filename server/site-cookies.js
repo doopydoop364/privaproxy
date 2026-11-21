@@ -138,7 +138,18 @@ function createSiteCookies({ directory, write, userById }) {
     return removed;
   }
 
-  return { header, visible, record, listDomains, clearForHost };
+  function clearAll(id) {
+    const file = cookieFile(id);
+    const jar = load(file, id);
+    const count = jar.serializeSync().cookies.length;
+    if (count) {
+      jar.removeAllCookiesSync();
+      save(file, id, jar);
+    }
+    return count;
+  }
+
+  return { header, visible, record, listDomains, clearForHost, clearAll };
 }
 
 module.exports = { createSiteCookies };
