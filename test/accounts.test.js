@@ -156,6 +156,7 @@ test("device sign-out revokes only the selected session and its bare token", asy
   const bare = (await (await get("/api/proxies", second)).json()).endpoint;
   const { devices } = await (await get("/api/account/devices", owner.cookie)).json();
   assert.equal(devices.length, 2);
+  assert.ok(devices.every(device => Number.isFinite(device.lastSyncAt) && Number.isFinite(device.lastSeenAt)));
   const path = "/api/account/devices/" + devices.find(device => !device.current).id;
   const remove = (user, csrf = user.csrf) => fetch(f.origin + path, {
     method: "DELETE", headers: { origin: f.origin, cookie: user.cookie, "X-CSRF-Token": csrf },

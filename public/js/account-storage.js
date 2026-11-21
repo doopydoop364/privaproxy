@@ -157,8 +157,8 @@
       publishSync();
     }
   }
-  window.addEventListener("focus", refresh);
-  setInterval(refresh, 30000);
+  window.addEventListener("focus", () => refresh());
+  setInterval(() => refresh(), 30000);
   window.addEventListener("beforeunload", event => {
     if (stopped || !pending.size && !running) return;
     flush(); event.preventDefault(); event.returnValue = "";
