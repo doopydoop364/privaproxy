@@ -536,40 +536,23 @@ function readSavedTabs() {
   }
 }
 
-const syncedTabs = document.getElementById("syncedTabs");
-if (syncedTabs && window.PrivaAccount) {
-  const list = document.getElementById("syncedTabList");
-  const empty = document.getElementById("syncedTabsEmpty");
-  function showSyncedTabs() {
-    const saved = readSavedTabs()?.tabs || [];
-    list.replaceChildren();
-    empty.hidden = saved.length > 0;
-    for (const snapshot of saved) {
-      const item = document.createElement("li");
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = snapshot.url;
-      button.addEventListener("click", async () => {
-        if (snapshot.engine === "scramjet") await scramjetReady;
-        await uvReady;
-        const engine = snapshot.engine === "scramjet" && scramjetOption.disabled ? "uv" : snapshot.engine;
-        const existing = tabs.find(tab => tab.syncId === snapshot.syncId);
-        if (existing) setActiveTab(existing.id);
-        else createTab(snapshot.url, engine, snapshot);
-        syncedTabs.open = false;
-      });
-      item.appendChild(button);
-      list.appendChild(item);
-    }
+async function addMissingSyncedTabs() {
+  if (!window.PrivaAccount || restoringTabs) return;
+  const saved = readSavedTabs()?.tabs || [];
+  const missing = saved.filter(snapshot => !tabs.some(tab => tab.syncId === snapshot.syncId));
+  if (!missing.length) return;
+  if (splitBrowser && missing.some(snapshot => snapshot.engine === "scramjet") && !await scramjetReady) return;
+  await uvReady;
+  for (const snapshot of missing) {
+    if (tabs.some(tab => tab.syncId === snapshot.syncId)) continue;
+    const engine = snapshot.engine === "scramjet" && scramjetOption.disabled ? "uv" : snapshot.engine;
+    createTab(snapshot.url, engine, snapshot, false);
   }
-  syncedTabs.hidden = false;
-  syncedTabs.addEventListener("toggle", () => {
-    if (syncedTabs.open) showSyncedTabs();
-  });
-  window.addEventListener("storage", event => {
-    if (syncedTabs.open && event.key === TABS_KEY) showSyncedTabs();
-  });
 }
+
+window.addEventListener("storage", event => {
+  if (event.key === TABS_KEY) addMissingSyncedTabs();
+});
 
 // Recreates the tabs open at the end of the last session, or -- if there's
 // nothing saved, storage is unavailable, or it's the first visit -- falls
@@ -723,7 +706,7 @@ function renderBookmarks() {
   }
 }
 
-function createTab(initialTarget, engine, snapshot) {
+function createTab(initialTarget, engine, snapshot, activate = true) {
   const id = `tab-${++tabCounter}`;
   engine = engine || enginePicker.value || (splitBrowser ? "scramjet" : "uv"); // "uv" or "scramjet" -- fixed for this tab's life
 
@@ -808,7 +791,7 @@ function createTab(initialTarget, engine, snapshot) {
     loading: false,
   };
   tabs.push(tab);
-  setActiveTab(id);
+  if (activate || !activeTabId) setActiveTab(id);
 
   if (initialTarget) navigateTab(id, initialTarget);
   return tab;
@@ -1207,4 +1190,5 @@ window.privaproxyBrowse = (target) => {
 restoreTabs().finally(() => {
   lastTabSnapshot = JSON.stringify({ tabs: tabs.filter(t => t.realUrl).slice(-TABS_MAX).map(tabSnapshot) });
   restoringTabs = false;
+  addMissingSyncedTabs();
 });

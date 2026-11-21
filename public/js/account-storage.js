@@ -47,7 +47,11 @@
           throw new Error(body?.message || "Could not save your account. Retrying…");
         }
         const data = batchTabBase === undefined ? null : await res.json();
-        if (data?.browserTabs && !pending.has("browserTabs")) values.set("browserTabs", data.browserTabs);
+        if (data?.browserTabs && !pending.has("browserTabs")) {
+          const oldValue = values.get("browserTabs");
+          values.set("browserTabs", data.browserTabs);
+          if (oldValue !== data.browserTabs) notifyStorage("browserTabs", oldValue ?? null, data.browserTabs);
+        }
         channel?.postMessage({ changes: { ...Object.fromEntries(batch), ...(data?.browserTabs ? { browserTabs: data.browserTabs } : {}) } });
         status(pending.size ? "Saving…" : "Saved to your account");
         return true;
@@ -69,6 +73,11 @@
     if (value === null) values.delete(key); else values.set(key, value);
     pending.set(key, value); status("Unsaved changes"); schedule();
   }
+  function notifyStorage(key, oldValue, newValue) {
+    const event = new Event("storage");
+    Object.assign(event, { key, oldValue, newValue });
+    window.dispatchEvent(event);
+  }
   const storage = window.PrivaStorage = {
     getItem: key => values.has(String(key)) ? values.get(String(key)) : null,
     setItem: (key, value) => changed(String(key), String(value)),
@@ -86,9 +95,7 @@
       if (pending.has(key) || running || storage.getItem(key) === value) continue;
       const oldValue = storage.getItem(key);
       if (value === null) values.delete(key); else values.set(key, value);
-      const event = new Event("storage");
-      Object.assign(event, { key, oldValue, newValue: value });
-      window.dispatchEvent(event);
+      notifyStorage(key, oldValue, value);
     }
   }
   if (channel) channel.onmessage = event => { if (event.data?.changes) merge(event.data.changes); };
