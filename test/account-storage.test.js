@@ -4,7 +4,7 @@ const SOURCE = fs.readFileSync(require.resolve("../public/js/account-storage.js"
 function boot({ data = {}, enabled = true, bootstrap = true, respond = async () => ({ status: 200 }), userId = "alice", activeProfile = null } = {}) {
   const listeners = {}, calls = [], timers = new Map(), intervals = [];
   let next = 0, replaced;
-  const local = { getItem: key => key === "privaproxy.activeProfile" ? activeProfile : "SHARED PRIVATE DATA", setItem() { throw new Error("must not use localStorage"); } };
+  const local = { getItem: key => key.startsWith("privaproxy.activeProfile.") ? activeProfile : "SHARED PRIVATE DATA", setItem() { throw new Error("must not use localStorage"); } };
   const message = { textContent: "" };
   const sandbox = { PrivaPath: path => path, console, Map, Object, String, Error, Event, AbortController, Promise, JSON,
     localStorage: local, document: { hidden: false, getElementById: id => id === "accountSync" ? message : null, querySelectorAll: () => [] },

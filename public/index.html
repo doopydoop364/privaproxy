@@ -6,9 +6,23 @@
   <title>privaproxy</title>
   <script src="/api/account/bootstrap.js"></script>
   <script src="/js/account-storage.js"></script>
+  <script src="/js/channel-copy.js"></script>
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
+  <section id="nextCopyGate" class="next-copy-gate" hidden aria-labelledby="nextCopyTitle">
+    <div class="next-copy-card">
+      <h1 id="nextCopyTitle">Set up PrivaProxy Next</h1>
+      <p>Choose whether to start with a one-time copy of your stable account data. After this, the two browser profiles stay separate.</p>
+      <p class="status-muted">The copy includes synced tabs and history, bookmarks, settings, website cookies, and synced site storage. Downloaded files and device-only download records are not copied.</p>
+      <p id="nextCopyExisting" hidden>This Next profile already contains data, so the stable snapshot will not overwrite it.</p>
+      <div class="next-copy-actions">
+        <button id="copyStableData" type="button">Copy stable data</button>
+        <button id="startNextFresh" type="button">Start fresh</button>
+      </div>
+      <p id="nextCopyStatus" role="status"></p>
+    </div>
+  </section>
   <header class="topbar">
     <div class="brand">privaproxy</div>
 

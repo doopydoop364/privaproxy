@@ -41,7 +41,7 @@
         method: "POST", body: new URLSearchParams(new FormData(form)),
       });
       if (!response.ok) throw new Error(response.status === 401 ? "Sign-in failed." : "Request failed (" + response.status + ").");
-      if (action === "/logout") sessionStorage.removeItem("privaproxy.worker-account");
+      if (action === "/logout") sessionStorage.removeItem("privaproxy.worker-account." + (window.PrivaBasePath || "/"));
       location.replace(path(action === "/logout" ? "/login" : "/"));
     } catch (error) {
       let status = form.querySelector("[role=status]");

@@ -1,7 +1,7 @@
 "use strict";
 const crypto = require("node:crypto");
 const express = require("express");
-const { basePath, appPath, htmlPaths, splitHtml } = require("./paths");
+const { basePath, appPath, htmlPaths, splitHtml, currentBasePath } = require("./paths");
 const { clientKey } = require("./client-key");
 const { createWorkerAccess } = require("./worker-access");
 const { protectApiOrigin } = require("./api-origin");
@@ -13,8 +13,11 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
   const workerAccess = apiOrigin?.browse ? createWorkerAccess() : null;
   const internalBareToken = crypto.randomBytes(32).toString("hex");
   let bareEndpoints = [];
-  const COOKIE = apiOrigin ? "__Host-privaproxy_session" : "privaproxy_session";
-  const cookiePath = apiOrigin ? "/" : basePath || "/";
+  const channelOf = req => req.privaChannel === "next" ? "next" : "stable";
+  const cookieName = req => apiOrigin
+    ? channelOf(req) === "next" ? "__Host-privaproxy_next_session" : "__Host-privaproxy_session"
+    : channelOf(req) === "next" ? "privaproxy_next_session" : "privaproxy_session";
+  const cookiePath = req => apiOrigin ? "/" : currentBasePath() || "/";
   const isLoopback = address => /^(127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+)$/.test(address || "");
   const secureRequest = req => req.socket.encrypted || isLoopback(req.socket.remoteAddress) && req.headers["x-forwarded-proto"] === "https";
   const canLogin = req => secureRequest(req) || isLoopback(req.socket.remoteAddress) && !req.headers["x-forwarded-for"];
@@ -28,8 +31,7 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
     if (req.headers.upgrade?.toLowerCase() !== "websocket" || !req.headers.origin) return true;
     try { return new URL(req.headers.origin).host === req.headers.host; } catch { return false; }
   };
-  const sessionPattern = new RegExp("(?:^|;\\s*)" + COOKIE + "=([a-f0-9]{64})(?:;|$)");
-  const sessionToken = req => sessionPattern.exec(req.headers.cookie || "")?.[1];
+  const sessionToken = req => new RegExp("(?:^|;\\s*)" + cookieName(req) + "=([a-f0-9]{64})(?:;|$)").exec(req.headers.cookie || "")?.[1];
   const deviceId = token => crypto.createHash("sha256").update(token).digest("hex");
   function revoke(token) {
     const s = sessions.get(token);
@@ -45,6 +47,7 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
   }
   const session = req => {
     const active = findSession(sessionToken(req));
+    if (active && active.channel !== channelOf(req)) return null;
     if (active) active.lastSeenAt = Date.now();
     return active;
   };
@@ -65,7 +68,7 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
       if (!match) return false;
       if (match[1] !== internalBareToken) {
         const token = bareTokens.get(match[1]), s = sessions.get(token);
-        if (!s || s.expiry <= Date.now() || accounts && !accounts.userById(s.user.id)) { revoke(token); return false; }
+        if (!s || s.channel !== channelOf(req) || s.expiry <= Date.now() || accounts && !accounts.userById(s.user.id)) { revoke(token); return false; }
       }
       req.url = endpoint + match[2]; return true;
     }
@@ -76,14 +79,15 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
     revoke(sessionToken(req));
     for (const [token, s] of sessions) if (s.expiry <= now) revoke(token);
     // Bound memory use; a noisy account cannot evict every other user's sessions.
-    const own = [...sessions].filter(([, s]) => s.user?.id === user?.id);
+    const channel = channelOf(req);
+    const own = [...sessions].filter(([, s]) => s.user?.id === user?.id && s.channel === channel);
     if (own.length >= 10) revoke(own[0][0]);
     if (sessions.size >= 5000) throw Object.assign(new Error("Session capacity reached. Try later."), { status: 503 });
     const token = crypto.randomBytes(32).toString("hex"), bareToken = crypto.randomBytes(32).toString("hex");
-    sessions.set(token, { expiry: now + 7 * 24 * 60 * 60_000, signedInAt: now, lastSeenAt: now, lastSyncAt: now, browser: (req.headers["user-agent"] || "").slice(0, 160), bareToken, user, csrf: crypto.randomBytes(32).toString("hex") });
+    sessions.set(token, { expiry: now + 7 * 24 * 60 * 60_000, signedInAt: now, lastSeenAt: now, lastSyncAt: now, browser: (req.headers["user-agent"] || "").slice(0, 160), bareToken, user, channel, csrf: crypto.randomBytes(32).toString("hex") });
     bareTokens.set(bareToken, token);
-    if (basePath && !apiOrigin) res.clearCookie(COOKIE, { path: "/", sameSite: "strict", secure: !!secureRequest(req) });
-    res.cookie(COOKIE, token, { httpOnly: true, sameSite: "strict", secure: !!secureRequest(req), path: cookiePath, maxAge: 7 * 24 * 60 * 60_000 });
+    if (basePath && !apiOrigin) res.clearCookie(cookieName(req), { path: "/", sameSite: "strict", secure: !!secureRequest(req) });
+    res.cookie(cookieName(req), token, { httpOnly: true, sameSite: "strict", secure: !!secureRequest(req), path: cookiePath(req), maxAge: 7 * 24 * 60 * 60_000 });
   }
   function limited(req, res) {
     const ip = clientKey(req), now = Date.now();
@@ -108,8 +112,8 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
     return true;
   }
   function clearCookie(req, res) {
-    res.clearCookie(COOKIE, { path: cookiePath, sameSite: "strict", secure: !!secureRequest(req) });
-    if (basePath && !apiOrigin) res.clearCookie(COOKIE, { path: "/", sameSite: "strict", secure: !!secureRequest(req) });
+    res.clearCookie(cookieName(req), { path: cookiePath(req), sameSite: "strict", secure: !!secureRequest(req) });
+    if (basePath && !apiOrigin) res.clearCookie(cookieName(req), { path: "/", sameSite: "strict", secure: !!secureRequest(req) });
   }
   function mountWorkerRelay(app) {
     if (!workerAccess) return;
@@ -135,7 +139,9 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
       const key = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization || "")?.[1];
       const credential = workerAccess.authorize(key);
       const active = credential && findSession(credential.sessionId);
-      return active && { ...credential, user: active.user };
+      if (!active || active.channel !== channelOf(req)) return null;
+      if (active.channel === "next" && !["copied", "fresh", "kept"].includes(accounts.channelCopyState(active.user.id).state)) return null;
+      return { ...credential, user: active.user, channel: active.channel };
     }
     app.post(storagePath, express.json({ limit: "520kb" }), (req, res, next) => {
       const active = workerSession(req);
@@ -143,18 +149,18 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
       if (active.engine !== "scramjet") return res.sendStatus(403);
       try {
         if (!req.body?.operation || typeof req.body.origin !== "string") return res.sendStatus(400);
-        if (req.body.operation === "read") return res.json(accounts.readSite(active.user.id, req.body.origin));
+        if (req.body.operation === "read") return res.json(accounts.readSite(active.user.id, req.body.origin, active.channel));
         if (req.body.operation === "cookie") {
           let url;
           try { url = new URL(req.body.url); } catch { return res.sendStatus(400); }
           if (url.origin !== req.body.origin || typeof req.body.value !== "string" || Buffer.byteLength(req.body.value) > 4096) return res.sendStatus(400);
           if (!allowProfileWrite(active.user.id)) return res.sendStatus(429);
-          accounts.siteCookies.record(active.user.id, url, [req.body.value], "strict", { http: false });
-          return res.json({ cookies: accounts.siteCookies.visible(active.user.id, url) });
+          accounts.siteCookies.record(active.user.id, url, [req.body.value], "strict", { http: false }, active.channel);
+          return res.json({ cookies: accounts.siteCookies.visible(active.user.id, url, active.channel) });
         }
         if (req.body.operation !== "write") return res.sendStatus(400);
         if (!allowProfileWrite(active.user.id)) return res.sendStatus(429);
-        res.json(accounts.updateSite(active.user.id, req.body.origin, req.body));
+        res.json(accounts.updateSite(active.user.id, req.body.origin, req.body, active.channel));
       } catch (error) { next(error); }
     });
     app.post(relayPath, async (req, res) => {
@@ -170,7 +176,7 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
       const controller = new AbortController();
       res.once("close", () => controller.abort());
       try {
-        const result = await accounts.siteRelay.request(active.user.id, metadata.url, {
+        const result = await accounts.siteRelayFor(active.channel).request(active.user.id, metadata.url, {
           method: metadata.method, headers: metadata.headers, sameSiteContext: metadata.sameSite,
           deviceLocal: active.engine === "uv",
           body: ["GET", "HEAD"].includes(metadata.method) ? null : req,
@@ -200,7 +206,8 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
   function redeemWorker(req, engine = "scramjet") {
     if (!workerAccess || req.headers["sec-fetch-dest"] !== "serviceworker" || !secureRequest(req)) return null;
     const entry = workerAccess.redeem(req.query.grant, engine);
-    if (!entry || !findSession(entry.sessionId)) return null;
+    const active = entry && findSession(entry.sessionId);
+    if (!active || active.channel !== channelOf(req)) return null;
     return entry.key;
   }
 
@@ -278,10 +285,19 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
         if (req.method === "GET" && !req.path.startsWith("/api/") && !req.path.startsWith("/bare")) return res.redirect(303, appPath("/login"));
         res.status(401).json({ error: "unauthorized", message: "Sign in first." });
       });
+      app.use((req, res, next) => {
+        const active = session(req);
+        if (active?.channel === "next" && !["copied", "fresh", "kept"].includes(accounts.channelCopyState(active.user.id).state) &&
+            !["/api/account/bootstrap.js", "/api/account/channel-copy"].includes(req.path)) {
+          return res.status(428).json({ error: "next_setup_required", message: "Choose how to set up PrivaProxy Next first." });
+        }
+        next();
+      });
     }
     app.get("/api/account/bootstrap.js", (req, res) => {
       const s = accounts ? session(req) : null;
-      res.set({ "Cache-Control": "no-store", "Cross-Origin-Resource-Policy": "same-origin" }).type("application/javascript").send(`window.PrivaAccountBootstrap=${JSON.stringify(s ? { enabled: true, user: s.user, csrf: s.csrf, browserSession: workerAccess ? deviceId(sessionToken(req)) : undefined, data: accounts.profile(s.user.id) } : { enabled: false }).replace(/</g, "\\u003c")};`);
+      const channel = channelOf(req);
+      res.set({ "Cache-Control": "no-store", "Cross-Origin-Resource-Policy": "same-origin" }).type("application/javascript").send(`window.PrivaAccountBootstrap=${JSON.stringify(s ? { enabled: true, channel, channelCopy: channel === "next" ? accounts.channelCopyState(s.user.id) : null, user: s.user, csrf: s.csrf, browserSession: workerAccess ? deviceId(sessionToken(req)) : undefined, data: accounts.profile(s.user.id, channel) } : { enabled: false, channel }).replace(/</g, "\\u003c")};`);
     });
     if (!accounts) return;
     app.get("/account", (_req, res) => res.type("html").send(accountPage()));
@@ -293,7 +309,7 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
     app.get("/api/account/profile", (req, res) => {
       const active = session(req);
       active.lastSyncAt = Date.now();
-      res.json({ user: active.user, data: accounts.profile(active.user.id) });
+      res.json({ user: active.user, data: accounts.profile(active.user.id, channelOf(req)) });
     });
     app.patch("/api/account/profile", express.json({ limit: "1100kb" }), (req, res, next) => {
       if (!safeMutation(req, res, true)) return;
@@ -302,14 +318,29 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
       const id = session(req).user.id;
       if (!allowProfileWrite(id)) return res.status(429).json({ message: "Too many profile updates. Saving will retry shortly." });
       try {
-        const profile = accounts.patchProfile(id, req.body?.changes, req.body?.tabBase);
+        const channel = channelOf(req);
+        const profile = accounts.patchProfile(id, req.body?.changes, req.body?.tabBase, channel);
         session(req).lastSyncAt = Date.now();
-        res.json(req.body?.tabBase === undefined ? { ok: true } : { ok: true, browserTabs: profile.browserTabs });
+        const tabsKey = Object.keys(req.body?.changes || {}).find(key => key === "browserTabs" || /^profile:[a-zA-Z0-9-]{1,64}:browserTabs$/.test(key));
+        res.json(req.body?.tabBase === undefined ? { ok: true } : { ok: true, browserTabs: tabsKey ? profile[tabsKey] : undefined });
       } catch (e) { next(e); }
     });
     if (apiOrigin) {
+      app.get("/api/account/channel-copy", (req, res) => {
+        if (channelOf(req) !== "next") return res.sendStatus(404);
+        res.json(accounts.channelCopyState(session(req).user.id));
+      });
+      app.post("/api/account/channel-copy", express.json({ limit: "1kb" }), (req, res, next) => {
+        if (channelOf(req) !== "next") return res.sendStatus(404);
+        if (!safeMutation(req, res, true)) return;
+        const active = session(req);
+        if (req.headers["x-account-id"] !== active.user.id) return res.sendStatus(409);
+        if (!allowProfileWrite(active.user.id)) return res.sendStatus(429);
+        try { res.json(accounts.decideNextData(active.user.id, req.body?.choice)); }
+        catch (error) { next(error); }
+      });
       app.get("/api/account/sites", async (req, res, next) => {
-        try { res.json({ sites: await accounts.listSiteData(session(req).user.id) }); }
+        try { res.json({ sites: await accounts.listSiteData(session(req).user.id, channelOf(req)) }); }
         catch (error) { next(error); }
       });
       app.delete("/api/account/site-data", async (req, res, next) => {
@@ -318,13 +349,13 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
         if (req.headers["x-account-id"] !== active.user.id) return res.sendStatus(409);
         if (!allowProfileWrite(active.user.id)) return res.sendStatus(429);
         try {
-          if (req.query.all === "1") return res.json(accounts.clearAllSiteData(active.user.id));
-          res.json(await accounts.clearSiteData(active.user.id, req.query.origin));
+          if (req.query.all === "1") return res.json(accounts.clearAllSiteData(active.user.id, channelOf(req)));
+          res.json(await accounts.clearSiteData(active.user.id, req.query.origin, channelOf(req)));
         }
         catch (error) { next(error); }
       });
       app.get("/api/account/site-storage", (req, res, next) => {
-        try { res.json(accounts.readSite(session(req).user.id, req.query.origin)); }
+        try { res.json(accounts.readSite(session(req).user.id, req.query.origin, channelOf(req))); }
         catch (error) { next(error); }
       });
       app.patch("/api/account/site-storage", express.json({ limit: "520kb" }), (req, res, next) => {
@@ -332,7 +363,7 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
         const id = session(req).user.id;
         if (req.headers["x-account-id"] !== id) return res.sendStatus(409);
         if (!allowProfileWrite(id)) return res.sendStatus(429);
-        try { res.json(accounts.updateSite(id, req.query.origin, req.body)); }
+        try { res.json(accounts.updateSite(id, req.query.origin, req.body, channelOf(req))); }
         catch (error) { next(error); }
       });
     }
@@ -341,7 +372,7 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
       const user = session(req).user;
       const devices = [];
       for (const [token, entry] of sessions) {
-        if (entry.expiry <= Date.now() || entry.user?.id !== user.id) continue;
+        if (entry.expiry <= Date.now() || entry.user?.id !== user.id || entry.channel !== channelOf(req)) continue;
         devices.push({ id: deviceId(token), current: token === current, signedInAt: entry.signedInAt, lastSeenAt: entry.lastSeenAt || entry.signedInAt, lastSyncAt: entry.lastSyncAt || null, browser: entry.browser });
       }
       res.json({ devices });
@@ -351,7 +382,7 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
       const current = sessionToken(req);
       const user = session(req).user;
       for (const [token, entry] of sessions) {
-        if (token !== current && entry.user?.id === user.id && deviceId(token) === req.params.id) {
+        if (token !== current && entry.user?.id === user.id && entry.channel === channelOf(req) && deviceId(token) === req.params.id) {
           revoke(token);
           break;
         }

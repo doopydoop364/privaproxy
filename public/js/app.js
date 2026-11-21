@@ -1,4 +1,5 @@
 const splitBrowser = window.PrivaSplit?.browseOrigin;
+const workerSessionKey = "privaproxy.worker-account." + (window.PrivaBasePath || "/");
 const { BareMuxConnection } = splitBrowser ? {} : await import(window.PrivaPath("/baremux/index.mjs"));
 
 // ---------- Tab switching ----------
@@ -149,7 +150,7 @@ async function refreshProxies() {
 
 proxyPicker.addEventListener("change", () => refreshProxies());
 document.getElementById("proxyRetry")?.addEventListener("click", () => {
-  if (splitBrowser) sessionStorage.removeItem("privaproxy.worker-account");
+  if (splitBrowser) sessionStorage.removeItem(workerSessionKey);
   location.reload();
 });
 
@@ -246,9 +247,9 @@ async function setupScramjet() {
       if (current.searchParams.get("browser") === "ready") {
         current.searchParams.delete("browser");
         history.replaceState(null, "", current);
-        sessionStorage.setItem("privaproxy.worker-account", boot.browserSession);
+        sessionStorage.setItem(workerSessionKey, boot.browserSession);
       }
-      if (sessionStorage.getItem("privaproxy.worker-account") !== boot.browserSession) {
+      if (sessionStorage.getItem(workerSessionKey) !== boot.browserSession) {
         const response = await fetch(window.PrivaPath("/api/account/browser-grant"), {
           method: "POST", headers: { "X-CSRF-Token": boot.csrf },
         });
@@ -276,7 +277,7 @@ async function setupScramjet() {
           window.addEventListener("message", receive);
           document.body.append(frame);
         });
-        sessionStorage.setItem("privaproxy.worker-account", boot.browserSession);
+        sessionStorage.setItem(workerSessionKey, boot.browserSession);
       }
       uvOption.disabled = false;
       scramjetOption.disabled = false;
@@ -462,7 +463,7 @@ function syncTabOrderFromDom() {
 // Restoring a history entry loads a fresh document, as goHistory does.
 const TABS_KEY = "browserTabs";
 const TABS_MAX = 20;
-const TAB_FOCUS_KEY = window.PrivaAccount ? "privaproxy.focusedTab." + window.PrivaAccount.user.id : null;
+const TAB_FOCUS_KEY = window.PrivaAccount ? "privaproxy.focusedTab." + window.PrivaAccount.user.id + "." + (window.PrivaBasePath || "/") : null;
 const HISTORY_MAX = 50;
 const closedTabs = [];
 let restoringTabs = true;

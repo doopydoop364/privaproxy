@@ -4,17 +4,25 @@ const fs = require("node:fs"), os = require("node:os"), path = require("node:pat
 const express = require("express");
 const { createAccounts } = require("../server/accounts");
 const { createAuth } = require("../server/auth");
+const { requestContext } = require("../server/paths");
 const PASSWORD = "a long test password";
 async function fixture(t, options = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "privaproxy-accounts-"));
   const accounts = createAccounts({ directory, ...options });
   const auth = createAuth(undefined, { accounts, apiOrigin: options.apiOrigin }); auth.setBareEndpoints(["/bare/"]);
   const app = express();
+  if (options.channels) {
+    app.use(requestContext);
+    const next = express.Router(), stable = express.Router();
+    auth.mount(next); auth.mount(stable);
+    app.use("/privaproxy-next", next);
+    app.use(stable);
+  }
   if (options.apiOrigin?.browse) app.get("/test-worker", (req, res) => {
     const key = auth.redeemWorker(req);
     return key ? res.json({ key }) : res.sendStatus(403);
   });
-  auth.mount(app);
+  if (!options.channels) auth.mount(app);
   app.get(["/baremux/worker.js", "/baremod/index.mjs", "/scramjet/scramjet.wasm.wasm"], (_req, res) => res.type("application/javascript").send("/* public runtime */"));
   app.get("/api/private", (_req, res) => res.send("private"));
   app.get("/api/proxies", (req, res) => res.json({ endpoint: auth.bareEndpoint(req, "/bare/") }));
@@ -243,6 +251,38 @@ test("site data controls list synced storage and cookies, then clear only cookie
   assert.deepEqual(await f.accounts.listSiteData(user.user.id), []);
 });
 
+test("stable and Next data are separate after a one-time account copy", async t => {
+  const f = await fixture(t);
+  const user = await f.signup("channeluser", f.accounts.invite().token);
+  const origin = "https://shop.example.com";
+  f.accounts.patchProfile(user.user.id, { ytQuality: "720", browserBookmarks: "stable bookmarks" });
+  f.accounts.updateSite(user.user.id, origin, { base: 0, changes: { cart: "stable cart" } });
+  f.accounts.siteCookies.record(user.user.id, origin + "/", ["session=stable-cookie; Secure; Path=/; HttpOnly"], "strict");
+  assert.equal(f.accounts.channelCopyState(user.user.id).state, "pending");
+  assert.equal(f.accounts.decideNextData(user.user.id, "copy").state, "copied");
+  assert.equal(f.accounts.profile(user.user.id, "next").ytQuality, "720");
+  assert.equal(f.accounts.readSite(user.user.id, origin, "next").entries.cart, "stable cart");
+  assert.match(f.accounts.siteCookies.header(user.user.id, origin + "/", "strict", "next"), /session=stable-cookie/);
+  f.accounts.patchProfile(user.user.id, { ytQuality: "1080" }, undefined, "next");
+  f.accounts.updateSite(user.user.id, origin, { base: 1, changes: { cart: "next cart" } }, "next");
+  assert.equal(f.accounts.profile(user.user.id, "stable").ytQuality, "720");
+  assert.equal(f.accounts.readSite(user.user.id, origin, "stable").entries.cart, "stable cart");
+  assert.equal(f.accounts.decideNextData(user.user.id, "copy").alreadyDecided, true);
+});
+
+test("fresh Next setup skips stable data and existing Next data is never overwritten", async t => {
+  const f = await fixture(t);
+  const fresh = await f.signup("freshuser", f.accounts.invite().token);
+  f.accounts.patchProfile(fresh.user.id, { ytQuality: "720" });
+  assert.equal(f.accounts.decideNextData(fresh.user.id, "fresh").state, "fresh");
+  assert.deepEqual(f.accounts.profile(fresh.user.id, "next"), {});
+  const existing = await f.signup("existinguser", f.accounts.invite().token);
+  f.accounts.patchProfile(existing.user.id, { ytQuality: "720" }, undefined, "next");
+  assert.equal(f.accounts.channelCopyState(existing.user.id).state, "existing");
+  assert.throws(() => f.accounts.decideNextData(existing.user.id, "copy"), /already has data/);
+  assert.equal(f.accounts.profile(existing.user.id, "next").ytQuality, "720");
+});
+
 test("split API issues host-only session cookies and rejects the browsing origin", async t => {
   const api = new URL("https://api.example.com");
   const ui = new URL("https://app.example.com");
@@ -320,6 +360,55 @@ test("split API issues host-only session cookies and rejects the browsing origin
   })).status, 204);
   assert.equal((await relay(browse.origin, key)).status, 401, "logout revoked worker access");
 
+});
+
+test("stable and Next endpoints keep separate sessions and require a one-time data choice", async t => {
+  const api = new URL("https://api.example.com"), ui = new URL("https://app.example.com");
+  const f = await fixture(t, { apiOrigin: { api, ui, browse: null }, channels: true });
+  const user = await f.accounts.register("channels", PASSWORD, f.accounts.invite().token);
+  const request = (pathname, { method = "GET", headers = {}, body } = {}) => new Promise((resolve, reject) => {
+    const payload = body === undefined ? null : String(body);
+    const req = http.request(f.origin + pathname, { method, headers: {
+      host: api.host, origin: ui.origin, "x-forwarded-proto": "https",
+      ...(payload ? { "content-length": Buffer.byteLength(payload) } : {}), ...headers,
+    } }, res => {
+      let text = ""; res.setEncoding("utf8"); res.on("data", chunk => { text += chunk; });
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, text }));
+    });
+    req.on("error", reject); req.end(payload);
+  });
+  const login = async pathname => {
+    const response = await request(pathname, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ username: "channels", password: PASSWORD }) });
+    assert.equal(response.status, 204);
+    const value = Array.isArray(response.headers["set-cookie"]) ? response.headers["set-cookie"][0] : response.headers["set-cookie"];
+    return value.split(";")[0];
+  };
+  const stableCookie = await login("/login");
+  const nextCookie = await login("/privaproxy-next/login");
+  assert.match(stableCookie, /^__Host-privaproxy_session=/);
+  assert.match(nextCookie, /^__Host-privaproxy_next_session=/);
+  const boot = async (path, cookie) => {
+    const response = await request(path, { headers: { cookie } });
+    assert.equal(response.status, 200);
+    return JSON.parse(response.text.replace(/^window.PrivaAccountBootstrap=/, "").slice(0, -1));
+  };
+  const stable = await boot("/api/account/bootstrap.js", stableCookie);
+  const next = await boot("/privaproxy-next/api/account/bootstrap.js", nextCookie);
+  assert.equal(next.channel, "next");
+  const patch = (path, cookie, csrf, value) => request(path, {
+    method: "PATCH", headers: { cookie, "content-type": "application/json", "x-csrf-token": csrf, "x-account-id": user.id },
+    body: JSON.stringify({ changes: { ytQuality: value } }),
+  });
+  assert.equal((await patch("/api/account/profile", stableCookie, stable.csrf, "720")).status, 200);
+  assert.equal((await request("/privaproxy-next/api/account/profile", { headers: { cookie: nextCookie } })).status, 428);
+  const copied = await request("/privaproxy-next/api/account/channel-copy", {
+    method: "POST", headers: { cookie: nextCookie, "content-type": "application/json", "x-csrf-token": next.csrf, "x-account-id": user.id },
+    body: JSON.stringify({ choice: "copy" }),
+  });
+  assert.equal(copied.status, 200, copied.text);
+  assert.equal((await patch("/privaproxy-next/api/account/profile", nextCookie, next.csrf, "1080")).status, 200);
+  assert.equal(f.accounts.profile(user.id).ytQuality, "720");
+  assert.equal(f.accounts.profile(user.id, "next").ytQuality, "1080");
 });
 
 test("site cookie jars isolate accounts and keep HttpOnly values out of page-readable views", async t => {

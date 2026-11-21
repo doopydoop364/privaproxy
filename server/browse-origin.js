@@ -3,11 +3,10 @@
 const express = require("express");
 const fs = require("node:fs");
 const path = require("node:path");
-const { appPath } = require("./paths");
 const scramjet = require("./proxies/scramjet");
 const ultraviolet = require("./proxies/ultraviolet");
 
-function mountBrowseOrigin(site, config, auth) {
+function mountBrowseOrigin(site, config, auth, prefix, channel) {
   if (!config?.browse) return;
   const app = express.Router();
   const sources = Object.fromEntries(["scramjet", "uv"].map(engine => [
@@ -15,7 +14,8 @@ function mountBrowseOrigin(site, config, auth) {
   ]));
   app.get("/scramjet/relay-setup", (req, res) => {
     if (!["document", "iframe"].includes(req.headers["sec-fetch-dest"])) return res.sendStatus(403);
-    const ui = config.ui.origin + appPath("/") + "?browser=ready";
+    const base = prefix === "/" ? "" : prefix;
+    const ui = config.ui.origin + (base || "/") + "?browser=ready";
     res.set({
       "Cache-Control": "no-store",
       "Cross-Origin-Opener-Policy": "same-origin",
@@ -28,7 +28,7 @@ function mountBrowseOrigin(site, config, auth) {
     const engine = req.path.startsWith("/uv/") ? "uv" : "scramjet";
     const key = auth.redeemWorker(req, engine);
     if (!key) return res.sendStatus(403);
-    const endpoint = config.api.origin + appPath("/api/browse/relay");
+    const endpoint = config.api.origin + base + "/api/browse/relay";
     res.set({
       "Cache-Control": "no-store",
       "Referrer-Policy": "no-referrer",
@@ -40,8 +40,9 @@ function mountBrowseOrigin(site, config, auth) {
   ultraviolet.mountAssets(app);
   scramjet.mount(app);
   app.use((_req, res) => res.sendStatus(404));
-  site.use(appPath("/"), (req, res, next) => {
+  site.use(prefix, (req, res, next) => {
     if (req.headers.host !== config.browse.host) return next();
+    if (req.privaChannel !== channel) return next();
     if (!req.socket.encrypted && (req.socket.remoteAddress !== "127.0.0.1" &&
       req.socket.remoteAddress !== "::ffff:127.0.0.1" && req.socket.remoteAddress !== "::1" ||
       req.headers["x-privanet-edge-port"] !== (config.browse.port || "443"))) {

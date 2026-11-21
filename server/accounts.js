@@ -89,13 +89,14 @@ function createAccounts({ directory = process.env.PRIVAPROXY_DATA_DIR || path.jo
     if (userById(id)?.hash !== user.hash) throw new AccountError(409, "Password changed elsewhere. Sign in again.");
     commit({ ...state, users: state.users.map(u => u.id === id ? { ...u, ...credentials } : u) });
   }
-  function profileFile(id) {
+  function profileFile(id, channel = "stable") {
     if (!userById(id)) throw new AccountError(401, "Account no longer exists.");
+    if (!new Set(["stable", "next"]).has(channel)) throw new AccountError(400, "Invalid data channel.");
     // Only database-generated IDs are used as filenames, never request parameters.
-    return path.join(directory, `${id}.json`);
+    return path.join(directory, channel === "stable" ? `${id}.json` : `${id}.next.json`);
   }
-  function profile(id) {
-    const file = profileFile(id);
+  function profile(id, channel = "stable") {
+    const file = profileFile(id, channel);
     return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
   }
   function readTabs(value) {
@@ -133,9 +134,9 @@ function createAccounts({ directory = process.env.PRIVAPROXY_DATA_DIR || path.jo
     return JSON.stringify({ tabs: [...tabs.values()].slice(-20) });
   }
 
-  function patchProfile(id, changes, tabBase) {
+  function patchProfile(id, changes, tabBase, channel = "stable") {
     if (!changes || typeof changes !== "object" || Array.isArray(changes) || Object.keys(changes).length > 1000) throw new AccountError(400, "Invalid profile changes.");
-    const next = profile(id);
+    const next = profile(id, channel);
     for (const [key, value] of Object.entries(changes)) {
       if (!validProfileKey(key) || value !== null && typeof value !== "string") throw new AccountError(400, "Invalid profile setting.");
       if ((key === "browserTabs" || /:browserTabs$/.test(key)) && tabBase !== undefined) next[key] = mergeTabs(next[key], tabBase, value);
@@ -143,16 +144,17 @@ function createAccounts({ directory = process.env.PRIVAPROXY_DATA_DIR || path.jo
       else next[key] = value;
     }
     if (Buffer.byteLength(JSON.stringify(next)) > MAX_PROFILE_BYTES) throw new AccountError(413, "Your saved profile exceeds the 1 MB limit. Remove some saved data and try again.");
-    write(profileFile(id), next);
+    write(profileFile(id, channel), next);
     return next;
   }
-  function siteFile(id) {
+  function siteFile(id, channel = "stable") {
     if (!userById(id)) throw new AccountError(401, "Sign in first.");
-    return path.join(directory, id + ".sites.json");
+    if (!new Set(["stable", "next"]).has(channel)) throw new AccountError(400, "Invalid data channel.");
+    return path.join(directory, id + (channel === "stable" ? "" : ".next") + ".sites.json");
   }
 
-  function readSites(id) {
-    const file = siteFile(id);
+  function readSites(id, channel = "stable") {
+    const file = siteFile(id, channel);
     return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { revision: 0, origins: {} };
   }
 
@@ -173,14 +175,14 @@ function createAccounts({ directory = process.env.PRIVAPROXY_DATA_DIR || path.jo
     };
   }
 
-  function readSite(id, origin) {
-    const state = readSites(id);
+  function readSite(id, origin, channel = "stable") {
+    const state = readSites(id, channel);
     return siteSnapshot(state.origins[siteOrigin(origin)], state.revision);
   }
 
-  function updateSite(id, origin, { base, changes, clear = false } = {}) {
+  function updateSite(id, origin, { base, changes, clear = false } = {}, channel = "stable") {
     origin = siteOrigin(origin);
-    const state = readSites(id);
+    const state = readSites(id, channel);
     if (!Number.isSafeInteger(base) || base < 0 || base > state.revision ||
         typeof clear !== "boolean" || !changes || typeof changes !== "object" || Array.isArray(changes)) {
       throw new AccountError(400, "Invalid site data changes.");
@@ -219,12 +221,12 @@ function createAccounts({ directory = process.env.PRIVAPROXY_DATA_DIR || path.jo
         Buffer.byteLength(JSON.stringify(state)) > 8 * 1024 * 1024) {
       throw new AccountError(413, "Synced site storage quota exceeded.");
     }
-    write(siteFile(id), state);
+    write(siteFile(id, channel), state);
     return { ...siteSnapshot(site, revision), conflict };
   }
   const siteCookies = createSiteCookies({ directory, write, userById });
-  async function listSiteData(id) {
-    const state = readSites(id);
+  async function listSiteData(id, channel = "stable") {
+    const state = readSites(id, channel);
     const sites = new Map();
     const add = origin => {
       if (!sites.has(origin)) sites.set(origin, { origin, storageEntries: 0, cookies: 0, bytes: 0 });
@@ -238,7 +240,7 @@ function createAccounts({ directory = process.env.PRIVAPROXY_DATA_DIR || path.jo
         entry.bytes += Buffer.byteLength(key) + Buffer.byteLength(value.value);
       }
     }
-    const cookieDomains = await siteCookies.listDomains(id);
+    const cookieDomains = await siteCookies.listDomains(id, channel);
     for (const { domain, hostOnly, count } of cookieDomains) {
       const origin = (domain === "localhost" || /^\d+(?:\.\d+){3}$/.test(domain) ? "http://" : "https://") + domain;
       add(origin).cookies += count;
@@ -254,22 +256,63 @@ function createAccounts({ directory = process.env.PRIVAPROXY_DATA_DIR || path.jo
       .filter(site => site.storageEntries || site.cookies)
       .sort((a, b) => a.origin.localeCompare(b.origin));
   }
-  async function clearSiteData(id, value) {
+  async function clearSiteData(id, value, channel = "stable") {
     const origin = siteOrigin(value);
-    const state = readSites(id);
-    const storage = updateSite(id, origin, { base: state.revision, changes: {}, clear: true });
-    const cookies = await siteCookies.clearForHost(id, new URL(origin).hostname);
+    const state = readSites(id, channel);
+    const storage = updateSite(id, origin, { base: state.revision, changes: {}, clear: true }, channel);
+    const cookies = await siteCookies.clearForHost(id, new URL(origin).hostname, channel);
     return { origin, revision: storage.revision, cookiesRemoved: cookies };
   }
-  function clearAllSiteData(id) {
-    let state = readSites(id);
+  function clearAllSiteData(id, channel = "stable") {
+    let state = readSites(id, channel);
     const origins = Object.keys(state.origins);
     for (const origin of origins) {
-      state = readSites(id);
-      updateSite(id, origin, { base: state.revision, changes: {}, clear: true });
+      state = readSites(id, channel);
+      updateSite(id, origin, { base: state.revision, changes: {}, clear: true }, channel);
     }
-    return { originsCleared: origins.length, cookiesRemoved: siteCookies.clearAll(id) };
+    return { originsCleared: origins.length, cookiesRemoved: siteCookies.clearAll(id, channel) };
   }
-  return { login, register, invite, invitation, changePassword, profile, patchProfile, readSite, updateSite, listSiteData, clearSiteData, clearAllSiteData, siteCookies, siteRelay: createSiteRelay(siteCookies), publicSignup, publicUser, userById, directory };
+  const relayByChannel = new Map();
+  function siteRelayFor(channel = "stable") {
+    if (!relayByChannel.has(channel)) {
+      const cookies = Object.fromEntries(["header", "visible", "record"].map(method => [method, (...args) => siteCookies[method](args[0], ...args.slice(1), channel)]));
+      relayByChannel.set(channel, createSiteRelay(cookies));
+    }
+    return relayByChannel.get(channel);
+  }
+  function channelCopyStateFile(id) { if (!userById(id)) throw new AccountError(401, "Sign in first."); return path.join(directory, id + ".next-copy.json"); }
+  function channelCopyState(id) {
+    const file = channelCopyStateFile(id);
+    if (!fs.existsSync(file)) {
+      const hasData = [profileFile(id, "next"), siteFile(id, "next")].some(candidate => fs.existsSync(candidate)) ||
+        fs.existsSync(path.join(directory, id + ".next.cookies.json"));
+      return { state: hasData ? "existing" : "pending" };
+    }
+    const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+    return ["copying", "copied", "fresh", "kept"].includes(saved.state) ? saved : { state: "pending" };
+  }
+  function decideNextData(id, choice) {
+    if (!["copy", "fresh", "keep"].includes(choice)) throw new AccountError(400, "Choose whether to copy stable data or start fresh.");
+    const current = channelCopyState(id);
+    if (["copied", "fresh", "kept"].includes(current.state)) return { state: current.state, alreadyDecided: true };
+    if (current.state === "existing" && choice === "copy") throw new AccountError(409, "Next already has data. It was left untouched.");
+    if (choice === "keep") {
+      if (current.state !== "existing") throw new AccountError(400, "There is no existing Next data to keep.");
+    } else if (choice === "copy") {
+      write(channelCopyStateFile(id), { state: "copying", startedAt: Date.now() });
+      const profile = profileFile(id, "stable"), nextProfile = profileFile(id, "next");
+      const stableSites = siteFile(id, "stable"), nextSites = siteFile(id, "next");
+      if (fs.existsSync(profile)) write(nextProfile, JSON.parse(fs.readFileSync(profile, "utf8")));
+      if (fs.existsSync(stableSites)) write(nextSites, JSON.parse(fs.readFileSync(stableSites, "utf8")));
+      siteCookies.copy(id, "stable", "next");
+    } else {
+      for (const candidate of [profileFile(id, "next"), siteFile(id, "next")]) if (fs.existsSync(candidate)) fs.unlinkSync(candidate);
+      siteCookies.remove(id, "next");
+    }
+    const state = choice === "copy" ? "copied" : choice === "keep" ? "kept" : "fresh";
+    write(channelCopyStateFile(id), { state, decidedAt: Date.now() });
+    return { state, alreadyDecided: false };
+  }
+  return { login, register, invite, invitation, changePassword, profile, patchProfile, readSite, updateSite, listSiteData, clearSiteData, clearAllSiteData, channelCopyState, decideNextData, siteCookies, siteRelayFor, publicSignup, publicUser, userById, directory };
 }
 module.exports = { createAccounts, AccountError, KEYS };

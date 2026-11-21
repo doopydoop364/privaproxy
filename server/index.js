@@ -1,7 +1,7 @@
 const http = require("http");
 const path = require("path");
 const fs = require("node:fs");
-const { basePath, htmlPaths, splitHtml } = require("./paths");
+const { basePath, nextBasePath, htmlPaths, splitHtml, requestContext } = require("./paths");
 const express = require("express");
 const cors = require("cors");
 
@@ -17,19 +17,35 @@ auth.setBareEndpoints(proxyRegistry.listWithStatus().map((entry) => entry.bareEn
 
 const app = express();
 const site = express();
-if (apiOrigin?.browse) require("./browse-origin").mountBrowseOrigin(site, apiOrigin, auth);
+const defaultPublicDir = path.join(__dirname, "../public");
+const stablePublicDir = process.env.PRIVAPROXY_STABLE_PUBLIC_DIR || defaultPublicDir;
+const nextPublicDir = process.env.PRIVAPROXY_NEXT_PUBLIC_DIR || defaultPublicDir;
+const stableStatic = express.static(stablePublicDir, { index: false });
+const nextStatic = express.static(nextPublicDir, { index: false });
+site.use(requestContext);
+if (apiOrigin?.browse) {
+  require("./browse-origin").mountBrowseOrigin(site, apiOrigin, auth, basePath || "/", "stable");
+  require("./browse-origin").mountBrowseOrigin(site, apiOrigin, auth, nextBasePath, "next");
+}
 if (apiOrigin) {
   const ui = express.Router();
   auth.mount(ui, { ui: true });
-  ui.get(["/", "/index.html"], (_req, res) => {
-    const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
+  ui.get(["/", "/index.html"], (req, res) => {
+    const publicDir = req.privaChannel === "next" ? nextPublicDir : stablePublicDir;
+    const html = fs.readFileSync(path.join(publicDir, "index.html"), "utf8");
     res.type("html").send(splitHtml(htmlPaths(html), apiOrigin));
   });
   ui.use("/vendor/hls", express.static(path.dirname(require.resolve("hls.js"))));
-  for (const directory of ["js", "css"]) {
-    ui.use("/" + directory, express.static(path.join(__dirname, "../public", directory)));
-  }
+  ui.use((req, res, next) => (req.privaChannel === "next" ? nextStatic : stableStatic)(req, res, next));
   ui.use((_req, res) => res.sendStatus(404));
+  site.use(nextBasePath, (req, res, next) => {
+    if (req.headers.host !== apiOrigin.ui.host) return next();
+    if (apiOrigin.browse?.hostname === apiOrigin.ui.hostname && !req.socket.encrypted &&
+        req.headers["x-privanet-edge-port"] !== (apiOrigin.ui.port || "443")) {
+      return res.sendStatus(403);
+    }
+    return ui(req, res, next);
+  });
   site.use(basePath || "/", (req, res, next) => {
     if (req.headers.host !== apiOrigin.ui.host) return next();
     if (apiOrigin.browse?.hostname === apiOrigin.ui.hostname && !req.socket.encrypted &&
@@ -45,14 +61,22 @@ if (apiOrigin) {
   });
 }
 if (basePath) {
+  site.use(nextBasePath, app);
   site.use(basePath, app);
   site.get("/", (_req, res) => res.redirect(302, basePath));
-} else site.use(app);
+} else {
+  site.use(nextBasePath, app);
+  site.use(app);
+}
 const server = http.createServer(site);
 // Express strips the mount path for HTTP; upgrades need the same treatment.
-if (basePath) server.prependListener("upgrade", (req, socket) => {
-  if (!req.url.startsWith(basePath + "/")) { socket.destroy(); return; }
-  req.url = req.url.slice(basePath.length);
+if (typeof server.prependListener === "function") server.prependListener("upgrade", (req, socket) => {
+  const original = req.url.split("?", 1)[0];
+  const prefix = original === nextBasePath || original.startsWith(nextBasePath + "/") ? nextBasePath : basePath;
+  if (prefix && !original.startsWith(prefix + "/")) { socket.destroy(); return; }
+  req.privaChannel = prefix === nextBasePath ? "next" : "stable";
+  req.privaBasePath = prefix;
+  if (prefix) req.url = req.url.slice(prefix.length);
 });
 
 auth.mount(app);
@@ -84,7 +108,7 @@ app.use("/vendor/hls/", express.static(path.dirname(require.resolve("hls.js"))))
 
 // --- Static frontend ---
 app.get(["/", "/index.html"], (_req, res) => res.type("html").send(htmlPaths(fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8"))));
-app.use(express.static(path.join(__dirname, "../public"), { index: false }));
+app.use((req, res, next) => (req.privaChannel === "next" ? nextStatic : stableStatic)(req, res, next));
 
 // Send actionable errors without exposing stack traces or private database paths.
 app.use((err, _req, res, _next) => {

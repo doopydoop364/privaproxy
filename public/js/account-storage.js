@@ -10,8 +10,9 @@
   if (!boot.enabled) { window.PrivaStorage = localStorage; return; }
   const values = new Map(Object.entries(boot.data));
   const PROFILED_KEYS = new Set(["browserTabs", "browserBookmarks", "browserBookmarkFolders", "ytHistory", "ytRecommendations", "ytChannelInfo", "ytHomeAlgo", "ytSubs", "ytSavedLists", "ytQuality", "ytCaptionLang", "ytCaptionStyle", "ytSponsor", "ytResume", "ytTheater", "ytHlsChoice", "ytVolume", "ytMuted", "ytSpeed"]);
+  const PROFILE_SELECTION_KEY = "privaproxy.activeProfile." + (boot.channel === "next" ? "next" : "stable");
   let activeProfile = "default";
-  try { const selected = localStorage.getItem("privaproxy.activeProfile"); if (/^[a-zA-Z0-9-]{1,64}$/.test(selected || "")) activeProfile = selected; } catch {}
+  try { const selected = localStorage.getItem(PROFILE_SELECTION_KEY); if (/^[a-zA-Z0-9-]{1,64}$/.test(selected || "")) activeProfile = selected; } catch {}
   const actualKey = key => PROFILED_KEYS.has(key) && activeProfile !== "default" ? `profile:${activeProfile}:${key}` : key;
   const logicalKey = key => {
     const match = /^profile:([a-zA-Z0-9-]{1,64}):(.+)$/.exec(key);
@@ -21,7 +22,7 @@
   let tabBase;
   let timer = null, running = null, stopped = false;
   let uploading = 0, refreshing = false, lastSyncAt = Date.now(), lastAttemptAt = null, lastError = null;
-  const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(`privaproxy-profile-${boot.user.id}`) : null;
+  const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(`privaproxy-profile-${boot.user.id}-${boot.channel || "stable"}`) : null;
   function status(message) { const node = document.getElementById("accountSync"); if (node) node.textContent = message; }
   function syncSnapshot() {
     return {
@@ -130,13 +131,13 @@
       const profiles = this.list();
       if (profiles.length >= 10) throw new Error("You can create up to 10 profiles.");
       const id = crypto.randomUUID(); profiles.push({ id, name }); storage.setItem("browserProfiles", JSON.stringify(profiles));
-      await flush(); localStorage.setItem("privaproxy.activeProfile", id); location.reload();
+      await flush(); localStorage.setItem(PROFILE_SELECTION_KEY, id); location.reload();
     },
     async switchTo(id) {
       if (!this.list().some(profile => profile.id === id)) return;
       if (id === activeProfile) return;
       if (!await flush()) throw new Error("Profile changes are still saving. Try again.");
-      localStorage.setItem("privaproxy.activeProfile", id); location.reload();
+      localStorage.setItem(PROFILE_SELECTION_KEY, id); location.reload();
     },
   };
   window.PrivaAccountSync = {

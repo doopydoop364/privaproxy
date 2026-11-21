@@ -1,6 +1,6 @@
 "use strict";
 (() => {
-  const KEY = "privaproxy.downloadActivity";
+  const KEY = "privaproxy.downloadActivity." + (window.PrivaBasePath || "/");
   const list = document.getElementById("downloadsList");
   const seenDocuments = new WeakSet();
   function read() {
