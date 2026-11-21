@@ -991,6 +991,10 @@ async function navigateTab(id, rawTarget) {
   }
 }
 
+window.addEventListener("privaproxy-open-url", event => {
+  if (typeof event.detail?.url === "string") navigateTab(activeTabId, event.detail.url);
+});
+
 // Our own per-tab history stack -- deliberately NOT using either engine's
 // native back()/forward(). Browsers merge iframe navigations into the
 // tab's overall "joint session history", so calling those natively bleeds
@@ -1081,6 +1085,18 @@ function onFrameLoad(id) {
     tab.iframeEl.contentWindow.addEventListener("popstate", syncLocation);
   }
   if (tab.engine === "scramjet" && tab.realUrl) loadFavicon(tab, tab.realUrl);
+
+  try {
+    const doc = tab.iframeEl.contentDocument;
+    window.PrivaDownloads?.attach(doc, href => {
+      const linked = new URL(href, location.origin);
+      if (!splitBrowser && tab.engine === "uv" && linked.pathname.startsWith(__uv$config.prefix)) {
+        return __uv$config.decodeUrl(linked.pathname.slice(__uv$config.prefix.length) + linked.search) + linked.hash;
+      }
+      if (tab.engine === "scramjet" && scramjetController?.decodeUrl) return scramjetController.decodeUrl(linked.href);
+      return null;
+    });
+  } catch { /* Cross-origin browser frames cannot be inspected. */ }
 
   try {
     const title = tab.iframeEl.contentDocument?.title;

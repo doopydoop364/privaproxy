@@ -17,6 +17,7 @@
       <button class="tab" data-view="search" role="tab">Search</button>
       <button class="tab" data-view="youtube" role="tab">YouTube</button>
       <button class="tab" data-view="privacy" role="tab">Privacy</button>
+      <button class="tab" data-view="downloads" role="tab">Downloads</button>
       <button class="tab" data-view="status" role="tab">Status</button>
     </nav>
 
@@ -185,6 +186,12 @@
     <div id="ytFeeds"></div>
   </section>
 
+  <section id="view-downloads" class="view privacy-view">
+    <div class="status-heading"><h1>Download activity</h1><button id="downloadsClear" type="button">Clear list</button></div>
+    <p class="status-muted">Links that the proxied page hands to your browser are listed here. The browser handles the actual file transfer and saves files to this device; PrivaProxy cannot report transfer progress or see files downloaded outside this page.</p>
+    <ul id="downloadsList" class="privacy-list"><li class="status-muted">No download links recorded.</li></ul>
+  </section>
+
   <section id="view-privacy" class="view privacy-view">
     <div class="status-heading"><h1>Privacy &amp; account</h1><a href="/account">Account settings</a></div>
     <p class="status-muted">Manage browser data shared by your signed-in devices and review account sessions.</p>
@@ -254,6 +261,7 @@
   <script src="/js/recommendations.js"></script>
   <script src="/js/status.js"></script>
   <script src="/js/privacy.js"></script>
+  <script src="/js/downloads.js"></script>
   <script src="/js/youtube.js"></script>
 </body>
 </html>
