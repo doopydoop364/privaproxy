@@ -221,6 +221,44 @@ function createAccounts({ directory = process.env.PRIVAPROXY_DATA_DIR || path.jo
     return { ...siteSnapshot(site, revision), conflict };
   }
   const siteCookies = createSiteCookies({ directory, write, userById });
-  return { login, register, invite, invitation, changePassword, profile, patchProfile, readSite, updateSite, siteCookies, siteRelay: createSiteRelay(siteCookies), publicSignup, publicUser, userById, directory };
+  async function listSiteData(id) {
+    const state = readSites(id);
+    const sites = new Map();
+    const add = origin => {
+      if (!sites.has(origin)) sites.set(origin, { origin, storageEntries: 0, cookies: 0, bytes: 0 });
+      return sites.get(origin);
+    };
+    for (const [origin, site] of Object.entries(state.origins)) {
+      const entry = add(siteOrigin(origin));
+      for (const [key, value] of Object.entries(site.entries || {})) {
+        if (value.value === null) continue;
+        entry.storageEntries++;
+        entry.bytes += Buffer.byteLength(key) + Buffer.byteLength(value.value);
+      }
+    }
+    const cookieDomains = await siteCookies.listDomains(id);
+    for (const { domain, hostOnly, count } of cookieDomains) {
+      const origin = (domain === "localhost" || /^\d+(?:\.\d+){3}$/.test(domain) ? "http://" : "https://") + domain;
+      add(origin).cookies += count;
+      const host = new URL(origin).hostname;
+      for (const entry of sites.values()) {
+        if (entry.origin === origin) continue;
+        const siteHost = new URL(entry.origin).hostname;
+        if (siteHost !== host && (hostOnly || !siteHost.endsWith("." + host))) continue;
+        entry.cookies += count;
+      }
+    }
+    return [...sites.values()]
+      .filter(site => site.storageEntries || site.cookies)
+      .sort((a, b) => a.origin.localeCompare(b.origin));
+  }
+  async function clearSiteData(id, value) {
+    const origin = siteOrigin(value);
+    const state = readSites(id);
+    const storage = updateSite(id, origin, { base: state.revision, changes: {}, clear: true });
+    const cookies = await siteCookies.clearForHost(id, new URL(origin).hostname);
+    return { origin, revision: storage.revision, cookiesRemoved: cookies };
+  }
+  return { login, register, invite, invitation, changePassword, profile, patchProfile, readSite, updateSite, listSiteData, clearSiteData, siteCookies, siteRelay: createSiteRelay(siteCookies), publicSignup, publicUser, userById, directory };
 }
 module.exports = { createAccounts, AccountError, KEYS };

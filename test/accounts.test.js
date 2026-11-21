@@ -210,6 +210,29 @@ test("site storage revisions preserve independent edits and reject stale writes 
   assert.deepEqual(createAccounts({ directory: f.directory }).readSite(alice.user.id, origin).entries, {});
 });
 
+test("site data controls list synced storage and cookies, then clear only cookies applicable to that host", async t => {
+  const f = await fixture(t);
+  const user = await f.signup("owner", f.accounts.invite().token);
+  const origin = "https://shop.example.com";
+  const before = f.accounts.updateSite(user.user.id, origin, { base: 0, changes: { cart: "saved" } });
+  f.accounts.siteCookies.record(user.user.id, origin + "/", [
+    "session=shop; Secure; Path=/",
+    "shared=parent; Secure; Domain=example.com; Path=/",
+  ], "strict");
+  const sites = await f.accounts.listSiteData(user.user.id);
+  const shop = sites.find(site => site.origin === origin);
+  assert.equal(shop.storageEntries, 1);
+  assert.equal(shop.cookies, 2);
+  assert.equal(sites.find(site => site.origin === "https://example.com").cookies, 1);
+  const result = await f.accounts.clearSiteData(user.user.id, origin);
+  assert.equal(result.cookiesRemoved, 2);
+  assert.deepEqual(f.accounts.readSite(user.user.id, origin).entries, {});
+  assert.equal(f.accounts.siteCookies.header(user.user.id, origin + "/", "strict"), "");
+  const stale = f.accounts.updateSite(user.user.id, origin, { base: before.revision, changes: { stale: "must not return" } });
+  assert.equal(stale.conflict, true);
+  assert.deepEqual(stale.entries, {});
+});
+
 test("split API issues host-only session cookies and rejects the browsing origin", async t => {
   const api = new URL("https://api.example.com");
   const ui = new URL("https://app.example.com");

@@ -95,7 +95,50 @@ function createSiteCookies({ directory, write, userById }) {
     if (changed) save(file, id, jar);
   }
 
-  return { header, visible, record };
+  function allCookies(jar) {
+    return new Promise((resolve, reject) => jar.store.getAllCookies((error, cookies) => error ? reject(error) : resolve(cookies)));
+  }
+
+  function cookieDomain(value) {
+    return String(value || "").replace(/^\./, "").toLowerCase();
+  }
+
+  function appliesToHost(cookie, host) {
+    const domain = cookieDomain(cookie.domain);
+    return host === domain || cookie.hostOnly !== true && host.endsWith("." + domain);
+  }
+
+  async function listDomains(id) {
+    const file = cookieFile(id);
+    const cookies = await allCookies(load(file, id));
+    const counts = new Map();
+    for (const cookie of cookies) {
+      const domain = cookieDomain(cookie.domain);
+      if (!domain) continue;
+      const key = domain + "\0" + String(cookie.hostOnly === true);
+      const count = counts.get(key) || { domain, hostOnly: cookie.hostOnly === true, count: 0 };
+      count.count++;
+      counts.set(key, count);
+    }
+    return [...counts.values()];
+  }
+
+  async function clearForHost(id, hostname) {
+    const file = cookieFile(id);
+    const host = String(hostname || "").toLowerCase();
+    const jar = load(file, id);
+    const cookies = await allCookies(jar);
+    let removed = 0;
+    for (const cookie of cookies) {
+      if (!appliesToHost(cookie, host)) continue;
+      await new Promise((resolve, reject) => jar.store.removeCookie(cookie.domain, cookie.path, cookie.key, error => error ? reject(error) : resolve()));
+      removed++;
+    }
+    if (removed) save(file, id, jar);
+    return removed;
+  }
+
+  return { header, visible, record, listDomains, clearForHost };
 }
 
 module.exports = { createSiteCookies };
