@@ -130,6 +130,8 @@ test("profile write limits are enforced per account", async t => {
   const f = await fixture(t);
   const alice = await f.signup("alice", f.accounts.invite().token);
   const bob = await f.signup("bob", f.accounts.invite().token);
+  f.accounts.patchProfile(alice.user.id, { "privaproxy.searchHistory": '["hi"]' });
+  assert.equal(f.accounts.profile(alice.user.id)["privaproxy.searchHistory"], '["hi"]');
   for (let i = 0; i < 120; i++) assert.equal((await f.patch(alice, { ytQuality: "720" })).status, 200);
   assert.equal((await f.patch(alice, { ytQuality: "1080" })).status, 429);
   assert.equal((await f.patch(bob, { ytQuality: "1080" })).status, 200);

@@ -30,6 +30,12 @@
       },
     });
     await controller.init();
+    // Scramjet's service worker requests a BareMux port from live windows
+    // when it needs its public suffix data. Keep the listener in this
+    // browser-origin window and serve only the bundled PSL through it.
+    const { BareMuxConnection } = await import("../baremux/index.mjs");
+    const bareMux = new BareMuxConnection(new URL("../baremux/worker.js", location.href).pathname);
+    await bareMux.setTransport(new URL("./psl-transport.js", location.href).href, []);
     if (bridgeOnly) {
       if (window.parent === window) location.replace(settings.returnUrl);
       else window.parent.postMessage({ privaproxy: "browser-setup", ready: true }, new URL(settings.returnUrl).origin);

@@ -13,4 +13,10 @@ test("split browser keeps a live BareMux bridge and can restore it without rotat
   assert.match(app, /Keep this same-origin bridge alive/);
   assert.ok(setup.indexOf("await controller.init()") < setup.indexOf("if (bridgeOnly)"));
   assert.match(setup, /if\s*\(bridgeOnly\)[\s\S]*?ready:\s*true/);
+  assert.match(setup, /new BareMuxConnection\(new URL\("\.\.\/baremux\/worker\.js", location\.href\)\.pathname\)/);
+  assert.match(setup, /bareMux\.setTransport\(new URL\("\.\/psl-transport\.js", location\.href\)\.href, \[\]\)/);
+  const transport = fs.readFileSync(require.resolve("../public/scramjet/psl-transport.js"), "utf8");
+  assert.match(transport, /publicsuffix\.org/);
+  assert.match(transport, /public_suffix_list\.dat/);
+  assert.match(transport, /only serves public suffix data/);
 });

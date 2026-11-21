@@ -6,7 +6,7 @@ const { promisify } = require("node:util");
 const { createSiteCookies } = require("./site-cookies");
 const { createSiteRelay } = require("./site-relay");
 const scrypt = promisify(crypto.scrypt);
-const KEYS = new Set(["browserTabs", "browserBookmarks", "browserBookmarkFolders", "browserProfiles", "privaproxy.searchEngine", "statusInterval", "ytHistory", "ytRecommendations", "ytChannelInfo", "ytHomeAlgo", "ytSubs", "ytSavedLists", "ytQuality", "ytCaptionLang", "ytCaptionStyle", "ytSponsor", "ytResume", "ytTheater", "ytHlsChoice", "ytVolume", "ytMuted", "ytSpeed"]);
+const KEYS = new Set(["browserTabs", "browserBookmarks", "browserBookmarkFolders", "browserProfiles", "privaproxy.searchEngine", "privaproxy.searchHistory", "statusInterval", "ytHistory", "ytRecommendations", "ytChannelInfo", "ytHomeAlgo", "ytSubs", "ytSavedLists", "ytQuality", "ytCaptionLang", "ytCaptionStyle", "ytSponsor", "ytResume", "ytTheater", "ytHlsChoice", "ytVolume", "ytMuted", "ytSpeed"]);
 const PROFILE_KEYS = new Set([...KEYS].filter(key => key !== "browserProfiles"));
 const validProfileKey = key => KEYS.has(key) || (() => { const match = /^profile:([a-zA-Z0-9-]{1,64}):([a-zA-Z0-9_.-]{1,80})$/.exec(key); return !!match && PROFILE_KEYS.has(match[2]); })();
 const MAX_PROFILE_BYTES = 1024 * 1024;
