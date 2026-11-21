@@ -51,10 +51,33 @@
 
   const $ = (id) => document.getElementById(id);
   const form = $("psForm"), input = $("psInput"), status = $("psStatus"), list = $("psResults"), more = $("psMore"), view = $("view-search");
+  const suggestionList = $("searchSuggestions");
 
   let engine = "duckduckgo", enabled = false, sequence = 0, polls = 0, pollTimer = null, current = null;
   const saved = () => { try { const v = window.PrivaStorage.getItem(ENGINE_KEY); return ENGINES.includes(v) ? v : null; } catch { return null; } };
   const remember = (value) => { try { window.PrivaStorage.setItem(ENGINE_KEY, value); } catch { /* the choice just is not remembered */ } };
+  const HISTORY_KEY = "privaproxy.searchHistory";
+  function searchHistory() {
+    try {
+      const values = JSON.parse(window.PrivaStorage.getItem(HISTORY_KEY) || "[]");
+      return Array.isArray(values) ? values.filter(value => typeof value === "string" && value.trim() && value.length <= 200).slice(0, 12) : [];
+    } catch { return []; }
+  }
+  function renderSuggestions() {
+    if (!suggestionList) return;
+    suggestionList.replaceChildren(...searchHistory().map(query => {
+      const option = document.createElement("option");
+      option.value = query;
+      return option;
+    }));
+  }
+  function recordSearch(value) {
+    const query = String(value ?? "").trim().slice(0, 200);
+    if (!query || !isSearchPhrase(query)) return;
+    try { window.PrivaStorage.setItem(HISTORY_KEY, JSON.stringify([query, ...searchHistory().filter(item => item.toLocaleLowerCase() !== query.toLocaleLowerCase())].slice(0, 12))); }
+    catch { /* search continues if the account history is unavailable */ }
+    renderSuggestions();
+  }
 
   function setEngine(value, persist = true) {
     engine = ENGINES.includes(value) && (value !== "privasearch" || enabled) ? value : "duckduckgo";
@@ -124,6 +147,7 @@
   function run(query) {
     const q = String(query ?? "").trim().slice(0, 200);
     if (!q) return;
+    recordSearch(q);
     if (engine === "privasearch") { input.value = q; list.replaceChildren(); more.hidden = true; search(q); }
     else window.privaproxyBrowse?.(searchUrl(q)); // external engines open through the browser proxy
   }
@@ -140,7 +164,11 @@
   more?.addEventListener("click", () => { if (current) search(input.value.trim(), { offset: current.hits.length }); });
   window.addEventListener("storage", event => {
     if (event.key === ENGINE_KEY) setEngine(saved() || "duckduckgo", false);
+    if (event.key === HISTORY_KEY) renderSuggestions();
   });
+  input?.addEventListener("focus", renderSuggestions);
+  $("urlInput")?.addEventListener("focus", renderSuggestions);
+  renderSuggestions();
 
   // Apply the saved account choice only when PrivaSearch is configured.
   async function init() {
@@ -152,5 +180,5 @@
     setEngine(saved() || "duckduckgo", false);
   }
 
-  globalThis.privasearchUi = { handleAddressBar, isSearchPhrase, setEngine, searchUrl, run, get engine() { return engine; }, ready: init() };
+  globalThis.privasearchUi = { handleAddressBar, isSearchPhrase, recordSearch, setEngine, searchUrl, run, get engine() { return engine; }, ready: init() };
 })();

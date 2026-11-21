@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
+  <a class="skip-link" href="#sectionNavigation">Skip to section navigation</a>
   <section id="nextCopyGate" class="next-copy-gate" hidden aria-labelledby="nextCopyTitle">
     <div class="next-copy-card">
       <h1 id="nextCopyTitle">Set up PrivaProxy Next</h1>
@@ -24,15 +25,15 @@
     </div>
   </section>
   <header class="topbar">
-    <div class="brand">privaproxy</div>
+    <div class="brand">privaproxy <span id="releaseChannelBadge" class="release-channel-badge">Stable</span></div>
 
-    <nav class="tabs" role="tablist">
-      <button class="tab is-active" data-view="browser" role="tab">Browser</button>
-      <button class="tab" data-view="search" role="tab">Search</button>
-      <button class="tab" data-view="youtube" role="tab">YouTube</button>
-      <button class="tab" data-view="privacy" role="tab">Privacy</button>
-      <button class="tab" data-view="downloads" role="tab">Downloads</button>
-      <button class="tab" data-view="status" role="tab">Status</button>
+    <nav id="sectionNavigation" class="tabs" role="tablist" aria-label="Main sections" aria-orientation="horizontal" tabindex="-1">
+      <button class="tab is-active" id="nav-browser" data-view="browser" role="tab" aria-controls="view-browser" aria-selected="true" tabindex="0">Browser</button>
+      <button class="tab" id="nav-search" data-view="search" role="tab" aria-controls="view-search" aria-selected="false" tabindex="-1">Search</button>
+      <button class="tab" id="nav-youtube" data-view="youtube" role="tab" aria-controls="view-youtube" aria-selected="false" tabindex="-1">YouTube</button>
+      <button class="tab" id="nav-privacy" data-view="privacy" role="tab" aria-controls="view-privacy" aria-selected="false" tabindex="-1">Privacy</button>
+      <button class="tab" id="nav-downloads" data-view="downloads" role="tab" aria-controls="view-downloads" aria-selected="false" tabindex="-1">Downloads</button>
+      <button class="tab" id="nav-status" data-view="status" role="tab" aria-controls="view-status" aria-selected="false" tabindex="-1">Status</button>
     </nav>
 
     <div class="proxy-select">
@@ -59,27 +60,29 @@
   </header>
 
   <!-- BROWSER VIEW -->
-  <section id="view-browser" class="view is-active">
+  <section id="view-browser" class="view is-active" role="tabpanel" aria-labelledby="nav-browser" tabindex="-1">
     <div class="browser-toolbar">
       <div class="tabstrip" id="tabStrip">
         <button class="tabstrip-new" id="newTabBtn" title="New tab" type="button">+</button>
+        <button class="tabstrip-new" id="tabSearchBtn" title="Search tabs (Ctrl+Shift+A)" aria-label="Search tabs" type="button">⌕</button>
         <button class="tabstrip-new" id="reopenTabBtn" title="Reopen closed tab (Ctrl+Shift+T)" type="button" disabled>↶</button>
       </div>
 
       <form id="browseForm" class="address-bar">
-        <button type="button" id="backBtn" class="nav-btn" title="Back" disabled>&#8592;</button>
-        <button type="button" id="forwardBtn" class="nav-btn" title="Forward" disabled>&#8594;</button>
-        <button type="button" id="reloadBtn" class="nav-btn" title="Reload" disabled>&#8635;</button>
+        <button type="button" id="backBtn" class="nav-btn" title="Back" aria-label="Go back" disabled>&#8592;</button>
+        <button type="button" id="forwardBtn" class="nav-btn" title="Forward" aria-label="Go forward" disabled>&#8594;</button>
+        <button type="button" id="reloadBtn" class="nav-btn" title="Reload" aria-label="Reload page" disabled>&#8635;</button>
         <input
-          id="urlInput"
+          id="urlInput" list="searchSuggestions"
           type="text"
           inputmode="url"
           autocomplete="off"
           spellcheck="false"
           placeholder="Enter a URL or search term"
         />
-        <button type="button" id="bookmarkBtn" class="nav-btn" title="Bookmark this page" disabled>&#9734;</button>
+        <button type="button" id="bookmarkBtn" class="nav-btn" title="Bookmark this page" aria-label="Bookmark this page" disabled>&#9734;</button>
         <button type="button" id="browserFullscreenBtn" class="nav-btn" title="Fullscreen current tab" aria-label="Fullscreen current tab" aria-pressed="false" disabled>⛶</button>
+        <button type="button" id="readerModeBtn" class="nav-btn" title="Open Reader mode" aria-label="Open Reader mode" aria-controls="readerPane" aria-pressed="false" disabled>Reader</button>
         <button type="submit">Go</button>
       </form>
       <p id="browserFullscreenStatus" role="status" hidden></p>
@@ -87,6 +90,10 @@
 
     <div class="frame-wrap" id="frameWrap">
       <button type="button" id="browserExitFullscreen" class="browser-exit-fullscreen" aria-label="Exit fullscreen">Exit fullscreen</button>
+      <section id="readerPane" class="reader-pane" aria-labelledby="readerTitle" hidden>
+        <div class="reader-toolbar"><p id="readerStatus" role="status" aria-live="polite"></p><button id="readerClose" type="button">Back to page</button></div>
+        <article class="reader-article"><h1 id="readerTitle" tabindex="-1">Reader mode</h1><div id="readerContent"></div></article>
+      </section>
       <div id="browserEmpty" class="empty-state">
         <div id="emptyDefault">
           <p>Nothing loaded yet.</p>
@@ -100,19 +107,29 @@
     </div>
   </section>
 
+  <dialog id="tabSearchDialog" class="tab-search-dialog" aria-labelledby="tabSearchTitle">
+    <form method="dialog" class="tab-search-head"><h2 id="tabSearchTitle">Search tabs</h2><button type="submit" aria-label="Close tab search">×</button></form>
+    <label class="sr-only" for="tabSearchInput">Filter open tabs</label>
+    <input id="tabSearchInput" type="search" autocomplete="off" placeholder="Search titles and addresses" />
+    <ul id="tabSearchResults" role="listbox" aria-label="Open tabs"></ul>
+    <p class="status-muted">Press Enter to open the first match · Esc to close · Ctrl+Shift+A to search tabs</p>
+  </dialog>
+
   <!-- SEARCH VIEW (PrivaSearch results, or a hand-off to the browser for DuckDuckGo) -->
-  <section id="view-search" class="view search-view">
+  <section id="view-search" class="view search-view" role="tabpanel" aria-labelledby="nav-search" tabindex="-1">
     <form id="psForm" class="address-bar ps" role="search">
-      <input id="psInput" type="search" autocomplete="off" spellcheck="false" maxlength="200" placeholder="Search the web..." aria-label="Search query" />
+      <input id="psInput" type="search" list="searchSuggestions" autocomplete="off" spellcheck="false" maxlength="200" placeholder="Search the web..." aria-label="Search query" />
+      <datalist id="searchSuggestions"></datalist>
       <button type="submit">Search</button>
     </form>
+    <p class="status-muted search-privacy-note">Suggestions come from recent searches saved to your account. Typed text is not sent until you submit a search.</p>
     <p id="psStatus" class="ps-status" role="status" hidden></p>
     <ol id="psResults" class="ps-results"></ol>
     <button id="psMore" class="ps-more" type="button" hidden>More results</button>
   </section>
 
   <!-- YOUTUBE VIEW -->
-  <section id="view-youtube" class="view">
+  <section id="view-youtube" class="view" role="tabpanel" aria-labelledby="nav-youtube" tabindex="-1">
     <form id="ytSearchForm" class="address-bar yt">
       <input
         id="ytSearchInput"
@@ -204,13 +221,13 @@
     <div id="ytFeeds"></div>
   </section>
 
-  <section id="view-downloads" class="view privacy-view">
+  <section id="view-downloads" class="view privacy-view" role="tabpanel" aria-labelledby="nav-downloads" tabindex="-1">
     <div class="status-heading"><h1>Download activity</h1><button id="downloadsClear" type="button">Clear list</button></div>
     <p class="status-muted">Links that the proxied page hands to your browser are listed here. The browser handles the actual file transfer and saves files to this device; PrivaProxy cannot report transfer progress or see files downloaded outside this page.</p>
     <ul id="downloadsList" class="privacy-list"><li class="status-muted">No download links recorded.</li></ul>
   </section>
 
-  <section id="view-privacy" class="view privacy-view">
+  <section id="view-privacy" class="view privacy-view" role="tabpanel" aria-labelledby="nav-privacy" tabindex="-1">
     <div class="status-heading"><h1>Privacy &amp; account</h1><a href="/account">Account settings</a></div>
     <p class="status-muted">Manage browser data shared by your signed-in devices and review account sessions. Browser profiles separate tabs, bookmarks, and browsing preferences; synced cookies and site storage remain shared across profiles.</p>
     <div class="status-grid">
@@ -230,7 +247,7 @@
     </div>
   </section>
 
-  <section id="view-status" class="view status-view">
+  <section id="view-status" class="view status-view" role="tabpanel" aria-labelledby="nav-status" tabindex="-1">
     <div class="status-heading"><h1>Service status</h1>
       <a id="statusLogin" href="/login" hidden>Sign in</a>
       <form method="post" action="/logout" id="statusLogout" hidden><button type="submit">Sign out</button></form>
@@ -264,7 +281,7 @@
     </div>
     <div class="status-grid">
       <section class="status-card"><div class="status-heading"><h2>Service changes</h2><button id="statusClearEvents" type="button">Clear</button></div><ul id="statusEvents" class="status-log"></ul></section>
-      <section class="status-card"><div class="status-heading"><h2>Recent playback messages</h2><button id="statusClearIssues" type="button">Clear</button></div><ul id="statusIssues" class="status-log"></ul><p class="status-muted">Messages stay in memory for this session.</p></section>
+      <section class="status-card"><div class="status-heading"><h2>Recent browser and playback issues</h2><button id="statusClearIssues" type="button">Clear</button></div><ul id="statusIssues" class="status-log"></ul><p class="status-muted">Navigation timeouts and playback messages stay in memory for this session. Full page URLs are not recorded.</p></section>
     </div>
   </section>
 

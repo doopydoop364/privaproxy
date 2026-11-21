@@ -3,6 +3,9 @@
 A self-hosted web proxy with a pluggable proxy backend and a custom, ad-free
 YouTube client.
 
+The Stable/Next rollout policy, shared account behavior, and deployment settings
+are documented in [docs/release-channels.md](docs/release-channels.md).
+
 ## Stack
 
 - **Backend**: Node.js + Express

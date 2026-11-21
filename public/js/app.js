@@ -1,14 +1,40 @@
 const splitBrowser = window.PrivaSplit?.browseOrigin;
 const workerSessionKey = "privaproxy.worker-account." + (window.PrivaBasePath || "/");
 const { BareMuxConnection } = splitBrowser ? {} : await import(window.PrivaPath("/baremux/index.mjs"));
+const releaseBadge = document.getElementById("releaseChannelBadge");
+const releaseChannel = window.PrivaAccountBootstrap?.channel === "next" || window.PrivaBasePath === "/privaproxy-next" ? "next" : "stable";
+if (releaseBadge) {
+  releaseBadge.textContent = releaseChannel === "next" ? "Next · beta" : "Stable";
+  releaseBadge.dataset.channel = releaseChannel;
+}
+
+function reportBrowserIssue(message) {
+  if (typeof CustomEvent !== "function" || typeof window.dispatchEvent !== "function") return;
+  window.dispatchEvent(new CustomEvent("privaproxy-diagnostic", { detail: String(message).slice(0, 300) }));
+}
 
 // ---------- Tab switching ----------
 document.querySelectorAll(".tab").forEach((tab) => {
   tab.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach((t) => t.classList.remove("is-active"));
+    document.querySelectorAll(".tab").forEach((t) => {
+      t.classList.remove("is-active");
+      t.setAttribute("aria-selected", "false");
+      t.tabIndex = -1;
+    });
     document.querySelectorAll(".view").forEach((v) => v.classList.remove("is-active"));
     tab.classList.add("is-active");
+    tab.setAttribute("aria-selected", "true");
+    tab.tabIndex = 0;
     document.getElementById(`view-${tab.dataset.view}`).classList.add("is-active");
+  });
+  tab.addEventListener("keydown", event => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const items = [...document.querySelectorAll(".tabs [role=tab]")];
+    const current = items.indexOf(tab);
+    const target = event.key === "Home" ? items[0] : event.key === "End" ? items.at(-1) : items[(current + (event.key === "ArrowRight" ? 1 : -1) + items.length) % items.length];
+    target.focus();
+    target.click();
   });
 });
 if (/(?:^\?|&)view=privacy(?:&|$)/.test(location.search || "")) {
@@ -41,6 +67,7 @@ function proxyMessage(message, retry = false) {
   if (label) { label.textContent = message; label.hidden = !message; }
   const button = document.getElementById("proxyRetry");
   if (button) button.hidden = !retry;
+  if (retry) reportBrowserIssue(message);
 }
 
 async function fetchProxies() {
@@ -249,36 +276,41 @@ async function setupScramjet() {
         history.replaceState(null, "", current);
         sessionStorage.setItem(workerSessionKey, boot.browserSession);
       }
-      if (sessionStorage.getItem(workerSessionKey) !== boot.browserSession) {
+      const registerWorkers = sessionStorage.getItem(workerSessionKey) !== boot.browserSession;
+      const setup = new URLSearchParams({ account: boot.user.id });
+      if (registerWorkers) {
         const response = await fetch(window.PrivaPath("/api/account/browser-grant"), {
           method: "POST", headers: { "X-CSRF-Token": boot.csrf },
         });
         if (!response.ok) throw new Error("Could not start the synced browser.");
-        const { grant, uvGrant } = await response.json();
-        const frame = document.createElement("iframe");
-        frame.hidden = true;
-        frame.title = "PrivaProxy browser setup";
-        frame.src = splitBrowser + window.PrivaPath("/scramjet/relay-setup") + "#" +
-          new URLSearchParams({ grant, uvGrant, account: boot.user.id });
-        await new Promise((resolve, reject) => {
-          const timer = setTimeout(() => finish(new Error("Browser setup timed out.")), 20000);
-          function finish(error) {
-            clearTimeout(timer);
-            window.removeEventListener("message", receive);
-            frame.remove();
-            if (error) reject(error);
-            else resolve();
-          }
-          function receive(event) {
-            if (event.origin !== splitBrowser || event.source !== frame.contentWindow ||
-                event.data?.privaproxy !== "browser-setup") return;
-            finish(event.data.ready ? null : new Error(event.data.error || "Could not start the synced browser."));
-          }
-          window.addEventListener("message", receive);
-          document.body.append(frame);
-        });
-        sessionStorage.setItem(workerSessionKey, boot.browserSession);
-      }
+        const grants = await response.json();
+        setup.set("grant", grants.grant);
+        setup.set("uvGrant", grants.uvGrant);
+      } else setup.set("bridge", "1");
+      const frame = document.createElement("iframe");
+      frame.hidden = true;
+      frame.title = "PrivaProxy browser connection";
+      frame.src = splitBrowser + window.PrivaPath("/scramjet/relay-setup") + "#" + setup;
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => finish(new Error("Browser setup timed out.")), 20000);
+        function finish(error) {
+          clearTimeout(timer);
+          window.removeEventListener("message", receive);
+          if (error) { frame.remove(); reject(error); }
+          else resolve();
+        }
+        function receive(event) {
+          if (event.origin !== splitBrowser || event.source !== frame.contentWindow ||
+              event.data?.privaproxy !== "browser-setup") return;
+          finish(event.data.ready ? null : new Error(event.data.error || "Could not start the synced browser."));
+        }
+        window.addEventListener("message", receive);
+        document.body.append(frame);
+      });
+      // Scramjet's browsing worker asks live window clients for a BareMux
+      // MessagePort. Keep this same-origin bridge alive for the shell page's
+      // lifetime so later navigations and reloads can answer that request.
+      if (registerWorkers) sessionStorage.setItem(workerSessionKey, boot.browserSession);
       uvOption.disabled = false;
       scramjetOption.disabled = false;
       scramjetOption.textContent = "Scramjet";
@@ -402,6 +434,60 @@ let tabs = []; // { id, tabEl, iframeEl, realUrl, history, historyIndex, suppres
 let activeTabId = null;
 let tabCounter = 0;
 let draggedTabId = null;
+const readerModeBtn = document.getElementById("readerModeBtn");
+const readerPane = document.getElementById("readerPane");
+const readerTitle = document.getElementById("readerTitle");
+const readerContent = document.getElementById("readerContent");
+const readerStatus = document.getElementById("readerStatus");
+let readerOpen = false;
+
+function closeReaderMode() {
+  readerOpen = false;
+  readerPane.hidden = true;
+  const active = getTab(activeTabId);
+  if (active) active.iframeEl.hidden = false;
+  readerModeBtn.setAttribute("aria-pressed", "false");
+  readerModeBtn.title = "Open Reader mode";
+  readerModeBtn.setAttribute("aria-label", "Open Reader mode");
+}
+
+document.getElementById("readerClose").addEventListener("click", () => {
+  closeReaderMode();
+  getTab(activeTabId)?.iframeEl.focus();
+});
+readerModeBtn.addEventListener("click", async () => {
+  const tab = getTab(activeTabId);
+  if (!tab?.realUrl) return;
+  if (readerOpen) { closeReaderMode(); return; }
+  readerOpen = true;
+  readerPane.hidden = false;
+  tab.iframeEl.hidden = true;
+  readerModeBtn.setAttribute("aria-pressed", "true");
+  readerModeBtn.title = "Close Reader mode";
+  readerModeBtn.setAttribute("aria-label", "Close Reader mode");
+  readerTitle.textContent = "Reader mode";
+  readerContent.replaceChildren();
+  readerStatus.textContent = "Extracting readable content…";
+  try {
+    const response = await fetch(window.PrivaPath(`/api/reader?url=${encodeURIComponent(tab.realUrl)}`), { cache: "no-store" });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.message || `Reader mode failed (HTTP ${response.status}).`);
+    if (getTab(activeTabId) !== tab || !readerOpen) return;
+    readerTitle.textContent = data.title || "Reader mode";
+    const fragment = document.createDocumentFragment();
+    for (const block of data.blocks || []) {
+      const tag = /^h[1-6]$/.test(block.type) ? block.type : ["blockquote", "li", "pre"].includes(block.type) ? block.type : "p";
+      const element = document.createElement(tag);
+      element.textContent = block.text;
+      fragment.append(element);
+    }
+    readerContent.replaceChildren(fragment);
+    readerStatus.textContent = `${data.blocks.length} text blocks · Images and page controls are omitted.`;
+    readerTitle.focus?.();
+  } catch (error) {
+    readerStatus.textContent = error.message || "Could not extract this page.";
+  }
+});
 
 function getTab(id) {
   return tabs.find((t) => t.id === id);
@@ -596,9 +682,11 @@ async function restoreTabs() {
 function applyDecodedUrl(tab, decoded) {
   tab.realUrl = decoded;
   tab.tabEl.querySelector(".browser-tab-title").textContent = hostnameOf(decoded);
+  tab.tabEl.querySelector(".browser-tab-close").setAttribute("aria-label", `Close tab: ${hostnameOf(decoded)}`);
   if (tab.id === activeTabId) {
     urlInput.value = decoded;
     updateBookmarkBtn();
+    readerModeBtn.disabled = false;
   }
   loadFavicon(tab, decoded); // fire-and-forget; updates the pill once it resolves
   saveTabs();
@@ -848,6 +936,7 @@ function createTab(initialTarget, engine, snapshot, activate = true) {
 }
 
 function setActiveTab(id) {
+  if (readerOpen) closeReaderMode();
   activeTabId = id;
   tabs.forEach((t) => {
     const isActive = t.id === id;
@@ -868,6 +957,7 @@ function setActiveTab(id) {
   }
   updateNavButtons();
   updateBookmarkBtn();
+  readerModeBtn.disabled = !(tab && tab.realUrl);
   saveTabs();
 }
 
@@ -878,6 +968,7 @@ function closeTab(id) {
   if (idx === -1) return;
 
   const [tab] = tabs.splice(idx, 1); // remove from state immediately
+  clearTimeout(tab.loadTimer);
   if (tab.realUrl && safeSavedUrl(tab.realUrl)) {
     closedTabs.push(tabSnapshot(tab));
     if (closedTabs.length > 10) closedTabs.shift();
@@ -918,8 +1009,13 @@ function setTabFavicon(tab, src) {
 // it just doesn't show a transient spinner for that step, the same for both
 // engines.
 function setTabLoading(tab, loading) {
+  clearTimeout(tab.loadTimer);
   tab.loading = loading;
   tab.tabEl.classList.toggle("is-loading", loading);
+  if (loading) tab.loadTimer = setTimeout(() => {
+    if (!tab.loading) return;
+    reportBrowserIssue("A page is still loading after 30 seconds. Check proxy health or try Reload.");
+  }, 30000);
   if (tab.id === activeTabId) updateNavButtons();
 }
 
@@ -1006,6 +1102,7 @@ async function loadFavicon(tab, decodedUrl) {
 }
 
 async function navigateTab(id, rawTarget) {
+  if (readerOpen) closeReaderMode();
   const tab = getTab(id);
   if (!tab) return;
   const target = normalizeUrl(rawTarget);
@@ -1015,6 +1112,7 @@ async function navigateTab(id, rawTarget) {
   if (!ready || getTab(id) !== tab) return;
 
   tab.tabEl.querySelector(".browser-tab-title").textContent = hostnameOf(target);
+  tab.tabEl.querySelector(".browser-tab-close").setAttribute("aria-label", `Close tab: ${hostnameOf(target)}`);
   setTabFavicon(tab, DEFAULT_FAVICON);
   // Set before setTabLoading()/pushHistory() below (both can call updateNavButtons(),
   // which reads tab.realUrl to decide whether Reload/Stop is enabled): a brand-new
@@ -1035,6 +1133,7 @@ async function navigateTab(id, rawTarget) {
     browserEmpty.hidden = true;
     browserEmpty.style.display = "none";
     updateBookmarkBtn();
+    readerModeBtn.disabled = false;
   }
 }
 
@@ -1070,6 +1169,7 @@ function goHistory(tab, direction) {
   const target = tab.history[newIndex];
   tab.suppressHistoryPush = true;
   tab.tabEl.querySelector(".browser-tab-title").textContent = hostnameOf(target);
+  tab.tabEl.querySelector(".browser-tab-close").setAttribute("aria-label", `Close tab: ${hostnameOf(target)}`);
   setTabFavicon(tab, DEFAULT_FAVICON);
   setTabLoading(tab, true);
 
@@ -1147,7 +1247,10 @@ function onFrameLoad(id) {
 
   try {
     const title = tab.iframeEl.contentDocument?.title;
-    if (title) tab.tabEl.querySelector(".browser-tab-title").textContent = title;
+    if (title) {
+      tab.tabEl.querySelector(".browser-tab-title").textContent = title;
+      tab.tabEl.querySelector(".browser-tab-close").setAttribute("aria-label", `Close tab: ${title}`);
+    }
   } catch {
     // Some pages briefly land on about:blank mid-navigation; ignore.
   }
@@ -1177,7 +1280,10 @@ function onScramjetUrlChange(id, url) {
 
   try {
     const title = tab.iframeEl.contentDocument?.title;
-    if (title) tab.tabEl.querySelector(".browser-tab-title").textContent = title;
+    if (title) {
+      tab.tabEl.querySelector(".browser-tab-title").textContent = title;
+      tab.tabEl.querySelector(".browser-tab-close").setAttribute("aria-label", `Close tab: ${title}`);
+    }
   } catch {
     // Ignore -- same mid-navigation edge case as the UV path.
   }
@@ -1208,7 +1314,69 @@ function reopenClosedTab() {
   createTab(snapshot.url, engine, { ...snapshot, syncId: undefined });
 }
 reopenTabBtn.addEventListener("click", reopenClosedTab);
+const tabSearchDialog = document.getElementById("tabSearchDialog");
+const tabSearchInput = document.getElementById("tabSearchInput");
+const tabSearchResults = document.getElementById("tabSearchResults");
+function renderTabSearch() {
+  const query = tabSearchInput.value.trim().toLocaleLowerCase();
+  const matches = tabs.filter(tab => {
+    const title = tab.tabEl.querySelector(".browser-tab-title").textContent;
+    return `${title} ${tab.realUrl || ""}`.toLocaleLowerCase().includes(query);
+  });
+  const rows = matches.map(tab => {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("role", "option");
+    button.setAttribute("aria-selected", String(tab.id === activeTabId));
+    const title = document.createElement("span");
+    title.textContent = tab.tabEl.querySelector(".browser-tab-title").textContent || "New tab";
+    const url = document.createElement("small");
+    url.textContent = tab.realUrl || "New tab";
+    button.append(title, url);
+    button.addEventListener("click", () => {
+      document.querySelector('.tab[data-view="browser"]')?.click();
+      setActiveTab(tab.id);
+      tabSearchDialog.close();
+    });
+    item.append(button);
+    return item;
+  });
+  if (!rows.length) {
+    const empty = document.createElement("li");
+    empty.className = "status-muted";
+    empty.textContent = "No matching tabs.";
+    rows.push(empty);
+  }
+  tabSearchResults.replaceChildren(...rows);
+}
+function openTabSearch() {
+  if (typeof tabSearchDialog.showModal !== "function") return;
+  renderTabSearch();
+  tabSearchDialog.showModal();
+  tabSearchInput.value = "";
+  renderTabSearch();
+  tabSearchInput.focus();
+}
+document.getElementById("tabSearchBtn").addEventListener("click", openTabSearch);
+tabSearchInput.addEventListener("input", renderTabSearch);
+tabSearchInput.addEventListener("keydown", event => {
+  if (event.key === "Enter") {
+    const first = tabSearchResults.querySelector("button");
+    if (first) { event.preventDefault(); first.click(); }
+  }
+});
 document.addEventListener("keydown", (event) => {
+  if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "a") {
+    event.preventDefault();
+    openTabSearch();
+    return;
+  }
+  if (event.ctrlKey && !event.shiftKey && event.key.toLowerCase() === "t" && document.getElementById("view-browser").classList.contains("is-active")) {
+    event.preventDefault();
+    createTab();
+    return;
+  }
   if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "t" &&
       document.getElementById("view-browser").classList.contains("is-active") && closedTabs.length) {
     event.preventDefault();
@@ -1237,6 +1405,7 @@ reloadBtn.addEventListener("click", () => {
 
 browseForm.addEventListener("submit", (e) => {
   e.preventDefault();
+  window.privasearchUi?.recordSearch(urlInput.value);
   // With PrivaSearch selected, a typed search phrase (never a URL) is answered by the Search view instead of the proxied DuckDuckGo page.
   if (window.privasearchUi?.handleAddressBar(urlInput.value)) return;
   if (!activeTabId) {

@@ -47,8 +47,8 @@ test("one server serves separate stable and Next paths and protects both API rou
     child.once("exit", code => { clearTimeout(timeout); reject(new Error("Channel server exited " + code + ": " + output)); });
   });
   const port = await portPromise;
-  const get = (host, url, origin) => new Promise((resolve, reject) => {
-    const request = http.request("http://127.0.0.1:" + port + url, { headers: { host, ...(origin ? { origin } : {}) } }, response => {
+  const get = (host, url, origin, extraHeaders = {}) => new Promise((resolve, reject) => {
+    const request = http.request("http://127.0.0.1:" + port + url, { headers: { host, ...(origin ? { origin } : {}), ...extraHeaders } }, response => {
       let body = ""; response.setEncoding("utf8"); response.on("data", chunk => { body += chunk; });
       response.on("end", () => resolve({ status: response.statusCode, headers: response.headers, text: async () => body }));
     });
@@ -68,5 +68,11 @@ test("one server serves separate stable and Next paths and protects both API rou
     const api = await get("api.example", prefix + "/api/proxies", "https://app.example");
     assert.equal(api.status, 401);
     assert.equal(api.headers["access-control-allow-origin"], "https://app.example");
+    const setup = await get("browse.example:8443", prefix + "/scramjet/relay-setup", undefined, {
+      "x-privanet-edge-port": "8443", "sec-fetch-dest": "iframe",
+    });
+    assert.equal(setup.status, 200);
+    assert.match(await setup.text(), /relay-setup\.js/);
+    assert.match(setup.headers["content-security-policy"], /frame-ancestors https:\/\/app\.example/);
   }
 });

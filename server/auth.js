@@ -404,6 +404,6 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
       } catch (e) { next(e); }
     });
   }
-  return { enabled, authorized, bareEndpoint, internalBareEndpoint, rewriteBare, setBareEndpoints, mount, redeemWorker };
+  return { enabled, authorized, session, bareEndpoint, internalBareEndpoint, rewriteBare, setBareEndpoints, mount, redeemWorker };
 }
 module.exports = { createAuth };

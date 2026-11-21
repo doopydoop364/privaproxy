@@ -165,7 +165,15 @@ test("Status playback messages are bounded, rendered as text, grouped and cleara
   for (let i = 0; i < 30; i++) env.diagnostics.record(`Issue ${i}`);
   assert.equal(env.get("statusIssues").children.length, 20);
   env.get("statusClearIssues").click();
-  assert.match(env.get("statusIssues").textContent, /No playback messages/);
+  assert.match(env.get("statusIssues").textContent, /No browser or playback issues/);
+});
+
+test("Status receives browser diagnostics without including a navigation URL", () => {
+  const env = boot({ active: false });
+  const listeners = env.listeners["privaproxy-diagnostic"] || [];
+  assert.equal(listeners.length, 1);
+  listeners[0]({ detail: "A page is still loading; check proxy health." });
+  assert.match(env.get("statusIssues").textContent, /page is still loading/);
 });
 
 test("Status rejects malformed metadata without breaking the dashboard or its retry timer", async () => {

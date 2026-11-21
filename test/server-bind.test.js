@@ -20,6 +20,7 @@ function start(env = {}) {
     "./proxies/registry": { mountAll() {}, listWithStatus: () => [], startLatencyChecks: origin => checkOrigin = origin },
     "./youtube/routes": {},
     "./privasearch": { readConfig: () => ({ url: null }), createRouter: () => ({}) },
+    "./reader": { createReaderRouter: () => ({}) },
     "./api-origin": require("../server/api-origin"),
     "./auth": { createAuth: () => ({ enabled: false, mount() {}, setBareEndpoints() {} }) },
   };

@@ -34,7 +34,7 @@
     list.length = Math.min(list.length, 20);
     renderLog(list, target, empty);
   }
-  function record(message) { log(issues, message, $("statusIssues"), "No playback messages yet."); }
+  function record(message) { log(issues, message, $("statusIssues"), "No browser or playback issues yet."); }
   function transition(key, state, label) {
     const prev = transitions.get(key);
     if (prev !== state && (prev !== undefined || state === "error" || state === "offline")) {
@@ -156,6 +156,7 @@
         const counts = { ok: 0, offline: 0, checking: 0 };
         for (const proxy of data) counts[proxy.online === true ? "ok" : proxy.online === false ? "offline" : "checking"]++;
         if (!error) statusLine(target, counts.offline ? "error" : counts.checking ? "checking" : "ok", `${counts.ok} online · ${counts.offline} offline · ${counts.checking} checking`);
+        if (!error && counts.offline === data.length) detail(target, "No proxy backend is responding. Check the server relay configuration, then use Refresh now after it is restored.");
         for (const proxy of data) {
           const row = element("div", "status-backend");
           row.dataset.state = error ? "stale" : proxy.online === true ? "ok" : proxy.online === false ? "error" : "checking";
@@ -163,6 +164,8 @@
           row.appendChild(element("p", "status-backend-name", `${proxy.name || proxy.id || "Backend"}: ${state}${error ? " (last known)" : ""}`));
           if (proxy.description) detail(row, String(proxy.description).slice(0, 300));
           if (Number.isFinite(proxy.latencyMs) && proxy.latencyMs >= 0) detail(row, `Backend latency: ${Math.round(proxy.latencyMs)} ms`);
+          if (proxy.online === false && !error) detail(row, "This backend failed its last health check. Select an online backend or check the server before retrying.");
+          if (proxy.online === true && Number.isFinite(proxy.latencyMs) && proxy.latencyMs >= 2500) detail(row, "Response is slow. Recent range below can help distinguish a one-time delay from a continuing slowdown.");
           if (Number.isFinite(proxy.checkedAt) && proxy.checkedAt > 0) detail(row, `Last probe: ${stamp(proxy.checkedAt)} (${Math.max(0, Math.floor((Date.now() - proxy.checkedAt) / 1000))} seconds ago)`);
           else detail(row, "Waiting for the first backend probe.");
           const samples = latency.get(proxy.id)?.samples || [];
@@ -304,7 +307,7 @@
     if (!job) schedule();
     overview();
   });
-  for (const [id, list, target, empty] of [["statusClearEvents", events, "statusEvents", "No service changes yet."], ["statusClearIssues", issues, "statusIssues", "No playback messages yet."]]) {
+  for (const [id, list, target, empty] of [["statusClearEvents", events, "statusEvents", "No service changes yet."], ["statusClearIssues", issues, "statusIssues", "No browser or playback issues yet."]]) {
     $(id).addEventListener("click", () => { list.length = 0; renderLog(list, $(target), empty); });
     renderLog(list, $(target), empty);
   }
@@ -315,5 +318,6 @@
   window.addEventListener("pagehide", () => { pageAway = true; sync(); });
   window.addEventListener("pageshow", () => { pageAway = false; lastVisible = false; sync(); });
   window.privaproxyDiagnostics = { record, refresh };
+  window.addEventListener("privaproxy-diagnostic", event => record(event.detail));
   sync();
 })();

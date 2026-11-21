@@ -14,7 +14,7 @@ const answer = (hits, extra = {}) => ({ query: "q", total: hits.length, offset: 
 async function boot({ config = { enabled: true }, respond, store = {} } = {}) {
   const byId = new Map(), calls = [], timers = new Map(), browse = [], clicks = [];
   const make = (id, tag = "div") => { const e = new El(tag); byId.set(id, e); return e; };
-  const form = make("psForm", "form"), input = make("psInput", "input"), status = make("psStatus", "p"), list = make("psResults", "ol"), more = make("psMore", "button"), view = make("view-search");
+  const form = make("psForm", "form"), input = make("psInput", "input"), status = make("psStatus", "p"), list = make("psResults", "ol"), more = make("psMore", "button"), view = make("view-search"), suggestions = make("searchSuggestions", "datalist");
   status.hidden = true; more.hidden = true;
   const listeners = new Map();
   const searchTab = new El("button"); searchTab.addEventListener("click", () => { clicks.push("search"); view.classList.add("is-active"); });
@@ -36,12 +36,21 @@ async function boot({ config = { enabled: true }, respond, store = {} } = {}) {
   window_.PrivaPath = path => path; window_.PrivaStorage = window_.localStorage; window_.window = window_; window_.globalThis = window_;
   vm.createContext(window_); vm.runInContext(SOURCE, window_);
   await window_.privasearchUi.ready; await tick();
-  return { ui: window_.privasearchUi, calls, timers, browse, clicks, storage, form, input, status, list, more, view, searchTab,
+  return { ui: window_.privasearchUi, calls, timers, browse, clicks, storage, form, input, status, list, more, view, searchTab, suggestions,
     changePreference(value) { storage.set("privaproxy.searchEngine", value); listeners.get("storage")({ key: "privaproxy.searchEngine" }); },
     searchCalls: () => calls.filter((c) => c.startsWith("/api/privasearch/search")),
     submit(q) { input.value = q; form.dispatch("submit"); }, flush: async () => { for (let i = 0; i < 5; i++) await tick(); },
     runTimer() { const [id, t] = [...timers][0] || []; assert.ok(t, "a timer is scheduled"); timers.delete(id); t.fn(); } };
 }
+
+test("search suggestions use only recent account-synced searches and never send keystrokes remotely", async () => {
+  const ui = await boot();
+  ui.ui.run("privacy proxy"); await ui.flush();
+  ui.ui.run("browser cookies"); await ui.flush();
+  assert.deepEqual(ui.suggestions.children.map(option => option.value), ["browser cookies", "privacy proxy"]);
+  assert.equal(ui.searchCalls().length, 0);
+  assert.equal(JSON.parse(ui.storage.get("privaproxy.searchHistory")).length, 2);
+});
 
 test("search uses the saved account preference and responds to settings changes in another tab", async () => {
   const ui = await boot();

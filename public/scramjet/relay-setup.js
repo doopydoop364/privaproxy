@@ -6,10 +6,10 @@
   const grant = params.get("grant");
   const uvGrant = params.get("uvGrant");
   const account = params.get("account");
+  const bridgeOnly = params.get("bridge") === "1";
   history.replaceState(null, "", location.pathname);
   const status = document.querySelector("p");
   try {
-    if (![grant, uvGrant].every(value => /^[a-f0-9]{64}$/.test(value || ""))) throw new Error("Missing browsing grant.");
     if (!/^[a-f0-9-]{36}$/.test(account || "")) throw new Error("Missing browsing account.");
     const accountKey = "privaproxy.browse-account";
     const previous = localStorage.getItem(accountKey);
@@ -30,6 +30,12 @@
       },
     });
     await controller.init();
+    if (bridgeOnly) {
+      if (window.parent === window) location.replace(settings.returnUrl);
+      else window.parent.postMessage({ privaproxy: "browser-setup", ready: true }, new URL(settings.returnUrl).origin);
+      return;
+    }
+    if (![grant, uvGrant].every(value => /^[a-f0-9]{64}$/.test(value || ""))) throw new Error("Missing browsing grant.");
     async function register(directory, token) {
       const workerUrl = directory + "relay-worker.js?grant=" + token;
       const registration = await navigator.serviceWorker.register(workerUrl, { scope: directory + "service/", updateViaCache: "none" });

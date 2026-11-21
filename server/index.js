@@ -93,6 +93,7 @@ app.get("/api/proxies", async (req, res) => {
 });
 
 app.use("/api/youtube", youtubeRoutes);
+app.use("/api/reader", require("./reader").createReaderRouter({ auth, accounts }));
 
 // --- PrivaSearch engine (PRIVASEARCH_URL / PRIVASEARCH_TOKEN stay on the server; the browser only sees /api/privasearch) ---
 const privasearchConfig = privasearch.readConfig();
