@@ -43,7 +43,11 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
     if (s.expiry <= Date.now() || accounts && !accounts.userById(s.user.id)) { revoke(token); return null; }
     return s;
   }
-  const session = req => findSession(sessionToken(req));
+  const session = req => {
+    const active = findSession(sessionToken(req));
+    if (active) active.lastSeenAt = Date.now();
+    return active;
+  };
   function authorized(req) { return !enabled || validOrigin(req) && !!session(req); }
   function setBareEndpoints(endpoints) { bareEndpoints = endpoints.filter(p => typeof p === "string" && /^\/[A-Za-z0-9_-]+\/$/.test(p)); }
   function bareEndpoint(req, endpoint) {
@@ -76,7 +80,7 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
     if (own.length >= 10) revoke(own[0][0]);
     if (sessions.size >= 5000) throw Object.assign(new Error("Session capacity reached. Try later."), { status: 503 });
     const token = crypto.randomBytes(32).toString("hex"), bareToken = crypto.randomBytes(32).toString("hex");
-    sessions.set(token, { expiry: now + 7 * 24 * 60 * 60_000, signedInAt: now, browser: (req.headers["user-agent"] || "").slice(0, 160), bareToken, user, csrf: crypto.randomBytes(32).toString("hex") });
+    sessions.set(token, { expiry: now + 7 * 24 * 60 * 60_000, signedInAt: now, lastSeenAt: now, lastSyncAt: now, browser: (req.headers["user-agent"] || "").slice(0, 160), bareToken, user, csrf: crypto.randomBytes(32).toString("hex") });
     bareTokens.set(bareToken, token);
     if (basePath && !apiOrigin) res.clearCookie(COOKIE, { path: "/", sameSite: "strict", secure: !!secureRequest(req) });
     res.cookie(COOKIE, token, { httpOnly: true, sameSite: "strict", secure: !!secureRequest(req), path: cookiePath, maxAge: 7 * 24 * 60 * 60_000 });
@@ -286,7 +290,11 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
       const id = sessionToken(req);
       res.json({ grant: workerAccess.issue(id, "scramjet"), uvGrant: workerAccess.issue(id, "uv") });
     });
-    app.get("/api/account/profile", (req, res) => res.json({ user: session(req).user, data: accounts.profile(session(req).user.id) }));
+    app.get("/api/account/profile", (req, res) => {
+      const active = session(req);
+      active.lastSyncAt = Date.now();
+      res.json({ user: active.user, data: accounts.profile(active.user.id) });
+    });
     app.patch("/api/account/profile", express.json({ limit: "1100kb" }), (req, res, next) => {
       if (!safeMutation(req, res, true)) return;
       // Bind queued writes to their original session; an old tab must never write to a new user.
@@ -295,6 +303,7 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
       if (!allowProfileWrite(id)) return res.status(429).json({ message: "Too many profile updates. Saving will retry shortly." });
       try {
         const profile = accounts.patchProfile(id, req.body?.changes, req.body?.tabBase);
+        session(req).lastSyncAt = Date.now();
         res.json(req.body?.tabBase === undefined ? { ok: true } : { ok: true, browserTabs: profile.browserTabs });
       } catch (e) { next(e); }
     });
@@ -318,7 +327,7 @@ function createAuth(password = process.env.PRIVAPROXY_PASSWORD, { accounts, apiO
       const devices = [];
       for (const [token, entry] of sessions) {
         if (entry.expiry <= Date.now() || entry.user?.id !== user.id) continue;
-        devices.push({ id: deviceId(token), current: token === current, signedInAt: entry.signedInAt, browser: entry.browser });
+        devices.push({ id: deviceId(token), current: token === current, signedInAt: entry.signedInAt, lastSeenAt: entry.lastSeenAt || entry.signedInAt, lastSyncAt: entry.lastSyncAt || null, browser: entry.browser });
       }
       res.json({ devices });
     });

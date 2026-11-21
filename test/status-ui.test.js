@@ -6,6 +6,7 @@ const vm = require("vm");
 const { makeEnv, tick } = require("./helpers/fakeDom");
 
 const IDS = ["view-status", "statusRefresh", "statusAuto", "statusInterval", "statusSummary", "statusUpdateState", "statusUpdated",
+  "syncSummary", "syncLastSuccess", "syncPending", "syncError", "syncRetry", "syncDevices",
   "statusServer", "statusBackends", "statusYoutube", "statusLogout", "statusLogin", "statusEvents", "statusIssues", "statusClearEvents", "statusClearIssues"];
 const proxy = (overrides = {}) => ({ id: "primary", name: "Primary", online: true, latencyMs: 12, checkedAt: 1700000000000, ...overrides });
 function boot({ active = true, seed = {}, respond, abortSignal = AbortSignal } = {}) {

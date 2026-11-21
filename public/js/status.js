@@ -48,6 +48,94 @@
   }
   function detail(target, message) { target.appendChild(element("p", "status-muted", message)); }
 
+  const syncSummary = $("syncSummary"), syncLastSuccess = $("syncLastSuccess");
+  const syncPending = $("syncPending"), syncError = $("syncError");
+  const syncRetry = $("syncRetry"), syncDevices = $("syncDevices");
+  let syncDeviceJob = null, syncDeviceTimer = null;
+  function renderAccountSync(snapshot = window.PrivaAccountSync?.getSnapshot()) {
+    if (!snapshot) {
+      syncSummary.dataset.state = "checking";
+      text(syncSummary, "Sign in to sync account data.");
+      text(syncLastSuccess, "No successful sync yet.");
+      text(syncPending, ""); text(syncError, "");
+      syncRetry.disabled = true;
+      return;
+    }
+    const labels = {
+      saved: ["ok", "All changes saved"],
+      syncing: ["checking", "Syncing with your account…"],
+      pending: ["checking", "Changes waiting to sync"],
+      error: ["error", "Sync needs attention"],
+      expired: ["error", "Sign in again to sync"],
+    };
+    const [state, label] = labels[snapshot.state] || ["checking", "Checking sync status…"];
+    syncSummary.dataset.state = state;
+    text(syncSummary, label);
+    text(syncLastSuccess, snapshot.lastSyncAt ? `Last successful sync: ${stamp(snapshot.lastSyncAt)}` : "No successful sync yet.");
+    const count = Number(snapshot.pendingChanges) || 0;
+    text(syncPending, count ? `${count} change${count === 1 ? "" : "s"} in progress or waiting to sync.` : "No changes waiting to sync.");
+    text(syncError, snapshot.error || (snapshot.state === "expired" ? "Your sign-in has expired. Sign in again to resume syncing." : ""));
+    syncRetry.disabled = snapshot.state === "syncing" || !online();
+  }
+
+  function browserName(userAgent) {
+    const ua = String(userAgent || "");
+    if (/Firefox\//i.test(ua)) return "Firefox";
+    if (/Edg\//i.test(ua)) return "Edge";
+    if (/Chrome\//i.test(ua)) return "Chrome";
+    if (/Safari\//i.test(ua)) return "Safari";
+    return "Browser";
+  }
+
+  async function loadSyncDevices(force = false) {
+    if (!window.PrivaAccountSync || !force && (!visible() || !online())) return;
+    if (syncDeviceJob) return syncDeviceJob;
+    syncDeviceJob = (async () => {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      try {
+        const response = await fetch(window.PrivaPath("/api/account/devices"), { cache: "no-store", signal: controller.signal });
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!Array.isArray(data.devices)) throw new Error();
+        const rows = data.devices.map(device => {
+          const name = device.current ? "This device" : "Other device";
+          const browser = browserName(device.browser);
+          const synced = Number.isFinite(device.lastSyncAt) && device.lastSyncAt > 0
+            ? `Last synced ${stamp(device.lastSyncAt)}` : "Not synced yet";
+          return element("li", "", `${name} · ${browser} — ${synced}`);
+        });
+        syncDevices.replaceChildren(...(rows.length ? rows : [element("li", "status-muted", "No signed-in devices found.")]));
+      } catch {
+        syncDevices.replaceChildren(element("li", "status-muted", "Could not load signed-in devices. Try Sync now."));
+      } finally {
+        clearTimeout(timeout);
+        syncDeviceJob = null;
+      }
+    })();
+    return syncDeviceJob;
+  }
+
+  function scheduleSyncDeviceRefresh() {
+    if (!window.PrivaAccountSync || syncDeviceTimer || !visible() || !online()) return;
+    syncDeviceTimer = setTimeout(async () => {
+      syncDeviceTimer = null;
+      await loadSyncDevices();
+      scheduleSyncDeviceRefresh();
+    }, 30000);
+  }
+
+  renderAccountSync();
+  window.addEventListener("privaproxy-sync-state", event => renderAccountSync(event.detail));
+  syncRetry.addEventListener("click", async () => {
+    if (!window.PrivaAccountSync) return;
+    syncRetry.disabled = true;
+    text(syncError, "Retrying account sync…");
+    await window.PrivaAccountSync.retry();
+    await loadSyncDevices(true);
+    renderAccountSync();
+  });
+
   function renderSection(name) {
     const target = sections[name], record = records[name];
     target.replaceChildren();
@@ -197,8 +285,15 @@
     const nowVisible = visible();
     if (!nowVisible || !online()) {
       clearTimer(); resumePending = false; job?.controller.abort();
-    } else if (!lastVisible && (auto.checked || !lastAttempt)) refresh();
+      if (syncDeviceTimer) clearTimeout(syncDeviceTimer);
+      syncDeviceTimer = null;
+    } else {
+      if (!lastVisible && (auto.checked || !lastAttempt)) refresh();
+      if (!lastVisible) loadSyncDevices();
+      scheduleSyncDeviceRefresh();
+    }
     lastVisible = nowVisible;
+    renderAccountSync();
     overview();
   }
   refreshButton.addEventListener("click", refresh);

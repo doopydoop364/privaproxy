@@ -12,11 +12,27 @@
   const pending = new Map();
   let tabBase;
   let timer = null, running = null, stopped = false;
+  let uploading = 0, refreshing = false, lastSyncAt = Date.now(), lastAttemptAt = null, lastError = null;
   const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(`privaproxy-profile-${boot.user.id}`) : null;
   function status(message) { const node = document.getElementById("accountSync"); if (node) node.textContent = message; }
+  function syncSnapshot() {
+    return {
+      state: stopped ? "expired" : running || refreshing ? "syncing" : lastError ? "error" : pending.size || uploading ? "pending" : "saved",
+      pendingChanges: pending.size + uploading,
+      lastSyncAt,
+      lastAttemptAt,
+      error: lastError,
+    };
+  }
+  function publishSync() {
+    const event = new Event("privaproxy-sync-state");
+    Object.assign(event, { detail: syncSnapshot() });
+    window.dispatchEvent(event);
+  }
   function expired() {
     stopped = true; pending.clear(); clearTimeout(timer);
     status("Your account session changed. Sign in again.");
+    publishSync();
     location.replace(window.PrivaPath("/login"));
   }
   async function request(url, options = {}) {
@@ -32,11 +48,13 @@
     clearTimeout(timer); timer = null;
     if (running) { const ok = await running; return ok && pending.size ? flush() : ok; }
     if (stopped) return false;
-    if (!pending.size) { status("Saved to your account"); return true; }
+    if (!pending.size) { status("Saved to your account"); publishSync(); return true; }
     const batch = new Map(pending);
     const batchTabBase = tabBase;
     tabBase = undefined;
     pending.clear();
+    uploading = batch.size;
+    lastAttemptAt = Date.now();
     status("Saving…");
     running = (async () => {
       try {
@@ -52,26 +70,33 @@
           values.set("browserTabs", data.browserTabs);
           if (oldValue !== data.browserTabs) notifyStorage("browserTabs", oldValue ?? null, data.browserTabs);
         }
+        lastSyncAt = Date.now();
+        lastError = null;
         channel?.postMessage({ changes: { ...Object.fromEntries(batch), ...(data?.browserTabs ? { browserTabs: data.browserTabs } : {}) } });
         status(pending.size ? "Saving…" : "Saved to your account");
+        publishSync();
         return true;
       } catch (e) {
         if (batchTabBase !== undefined) tabBase = batchTabBase;
         for (const [key, value] of batch) if (!pending.has(key)) pending.set(key, value);
-        status(e.message || "Could not save your account. Retrying…");
+        lastError = e.message || "Could not save your account. Retrying…";
+        status(lastError);
+        publishSync();
         schedule(5000);
         return false;
-      }
+      } finally { uploading = 0; }
     })();
+    publishSync();
     const ok = await running;
     running = null;
+    publishSync();
     if (ok && pending.size) return flush();
     return ok;
   }
   function changed(key, value) {
     if (stopped) throw new Error("Sign in again to save settings.");
     if (value === null) values.delete(key); else values.set(key, value);
-    pending.set(key, value); status("Unsaved changes"); schedule();
+    pending.set(key, value); status("Unsaved changes"); publishSync(); schedule();
   }
   function notifyStorage(key, oldValue, newValue) {
     const event = new Event("storage");
@@ -90,6 +115,13 @@
     tabBase ??= base ?? '{"tabs":[]}';
     changed("browserTabs", value);
   } };
+  window.PrivaAccountSync = {
+    getSnapshot: syncSnapshot,
+    retry: async () => {
+      if (stopped || !await flush()) return false;
+      return refresh(true);
+    },
+  };
   function merge(changes) {
     for (const [key, value] of Object.entries(changes)) {
       if (pending.has(key) || running || storage.getItem(key) === value) continue;
@@ -99,16 +131,31 @@
     }
   }
   if (channel) channel.onmessage = event => { if (event.data?.changes) merge(event.data.changes); };
-  async function refresh() {
-    if (stopped || running || pending.size || document.hidden) return;
+  async function refresh(force = false) {
+    if (stopped || running || refreshing || pending.size || !force && document.hidden) return false;
+    refreshing = true;
+    lastAttemptAt = Date.now();
+    publishSync();
     try {
       const res = await request(window.PrivaPath("/api/account/profile"));
       if (res.status === 401) return expired();
-      if (!res.ok) return;
+      if (!res.ok) throw new Error("Could not download synced account data. Try again.");
       const body = await res.json();
       if (body.user.id !== boot.user.id) return expired();
       merge({ ...Object.fromEntries([...values.keys()].map(k => [k, null])), ...body.data });
-    } catch { /* keep this account's current data during a temporary outage */ }
+      lastSyncAt = Date.now();
+      lastError = null;
+      status("Saved to your account");
+      publishSync();
+      return true;
+    } catch (error) {
+      lastError = error.message || "Could not download synced account data. Try again.";
+      publishSync();
+      return false;
+    } finally {
+      refreshing = false;
+      publishSync();
+    }
   }
   window.addEventListener("focus", refresh);
   setInterval(refresh, 30000);
