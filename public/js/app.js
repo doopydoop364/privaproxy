@@ -541,7 +541,7 @@ async function addMissingSyncedTabs() {
   const saved = readSavedTabs()?.tabs || [];
   const missing = saved.filter(snapshot => !tabs.some(tab => tab.syncId === snapshot.syncId));
   if (!missing.length) return;
-  if (splitBrowser && missing.some(snapshot => snapshot.engine === "scramjet") && !await scramjetReady) return;
+  if (splitBrowser && missing.some(snapshot => snapshot.engine === "scramjet")) await scramjetReady;
   await uvReady;
   for (const snapshot of missing) {
     if (tabs.some(tab => tab.syncId === snapshot.syncId)) continue;
