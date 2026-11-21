@@ -412,6 +412,14 @@ button {
   line-height: 1;
 }
 
+#readerModeBtn {
+  width: auto;
+  min-width: 66px;
+  padding: 0 10px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .nav-btn:hover {
   color: var(--text);
   border-color: var(--accent);

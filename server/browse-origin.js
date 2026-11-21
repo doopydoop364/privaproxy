@@ -5,16 +5,18 @@ const fs = require("node:fs");
 const path = require("node:path");
 const scramjet = require("./proxies/scramjet");
 const ultraviolet = require("./proxies/ultraviolet");
+const { relayEndpoint } = require("./browse-origin-paths");
 
 function mountBrowseOrigin(site, config, auth, prefix, channel) {
   if (!config?.browse) return;
+  const base = prefix === "/" ? "" : prefix;
+  const relayUrl = relayEndpoint(config.api.origin, prefix);
   const app = express.Router();
   const sources = Object.fromEntries(["scramjet", "uv"].map(engine => [
     engine, fs.readFileSync(path.join(__dirname, "../public", engine, "relay-worker.js"), "utf8"),
   ]));
   app.get("/scramjet/relay-setup", (req, res) => {
     if (!["document", "iframe"].includes(req.headers["sec-fetch-dest"])) return res.sendStatus(403);
-    const base = prefix === "/" ? "" : prefix;
     const ui = config.ui.origin + (base || "/") + "?browser=ready";
     res.set({
       "Cache-Control": "no-store",
@@ -28,7 +30,7 @@ function mountBrowseOrigin(site, config, auth, prefix, channel) {
     const engine = req.path.startsWith("/uv/") ? "uv" : "scramjet";
     const key = auth.redeemWorker(req, engine);
     if (!key) return res.sendStatus(403);
-    const endpoint = config.api.origin + base + "/api/browse/relay";
+    const endpoint = relayUrl;
     res.set({
       "Cache-Control": "no-store",
       "Referrer-Policy": "no-referrer",

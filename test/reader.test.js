@@ -2,6 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const express = require("express");
 const { PassThrough } = require("node:stream");
 const { extractArticle, createReaderRouter } = require("../server/reader");
@@ -19,6 +20,11 @@ test("reader extraction keeps article text and removes active or navigation cont
 test("reader extraction falls back to body paragraphs and bounds blocks", () => {
   const result = extractArticle(`<body><p>First block</p><p>Second block</p></body>`);
   assert.deepEqual(result.blocks.map(block => block.text), ["First block", "Second block"]);
+});
+
+test("Reader control has room for its text label instead of inheriting the icon-button width", () => {
+  const css = fs.readFileSync(require.resolve("../public/css/style.css"), "utf8");
+  assert.match(css, /#readerModeBtn\s*\{[^}]*width:\s*auto;[^}]*white-space:\s*nowrap;/s);
 });
 
 test("reader route authenticates, bounds the target and returns text extracted through the account cookie relay", async t => {

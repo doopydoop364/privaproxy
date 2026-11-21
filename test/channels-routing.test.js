@@ -6,6 +6,13 @@ const os = require("node:os");
 const path = require("node:path");
 const http = require("node:http");
 const { spawn } = require("node:child_process");
+const { relayEndpoint } = require("../server/browse-origin-paths");
+
+test("browser worker relay endpoint preserves the matching channel base path", () => {
+  assert.equal(relayEndpoint("https://api.example", "/privaproxy"), "https://api.example/privaproxy/api/browse/relay");
+  assert.equal(relayEndpoint("https://api.example", "/privaproxy-next"), "https://api.example/privaproxy-next/api/browse/relay");
+  assert.equal(relayEndpoint("https://api.example", "/"), "https://api.example/api/browse/relay");
+});
 
 test("one server serves separate stable and Next paths and protects both API routes", async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "privaproxy-channels-"));
