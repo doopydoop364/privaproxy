@@ -10,7 +10,7 @@ document.querySelectorAll(".tab").forEach((tab) => {
     document.getElementById(`view-${tab.dataset.view}`).classList.add("is-active");
   });
 });
-if (new URLSearchParams(location.search).get("view") === "privacy") {
+if (/(?:^\?|&)view=privacy(?:&|$)/.test(location.search || "")) {
   document.querySelector('.tab[data-view="privacy"]')?.click();
 }
 

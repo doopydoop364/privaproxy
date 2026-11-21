@@ -140,6 +140,10 @@ button {
 .account-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 600; }
 .account-sync { max-width: 220px; font-size: 10px; color: var(--text-dim); }
 .account-chevron { color: var(--text-dim); flex-shrink: 0; }
+.profile-controls { display: flex; align-items: center; gap: 4px; }
+.profile-controls select, .profile-controls button { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 7px 9px; font: inherit; }
+.profile-controls :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @media (max-width: 1050px) {
   .topbar { flex-wrap: wrap; gap: 12px; }
   .proxy-select { margin-left: auto; }

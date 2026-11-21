@@ -6,7 +6,9 @@ const { promisify } = require("node:util");
 const { createSiteCookies } = require("./site-cookies");
 const { createSiteRelay } = require("./site-relay");
 const scrypt = promisify(crypto.scrypt);
-const KEYS = new Set(["browserTabs", "browserBookmarks", "browserBookmarkFolders", "privaproxy.searchEngine", "statusInterval", "ytHistory", "ytRecommendations", "ytChannelInfo", "ytHomeAlgo", "ytSubs", "ytSavedLists", "ytQuality", "ytCaptionLang", "ytCaptionStyle", "ytSponsor", "ytResume", "ytTheater", "ytHlsChoice", "ytVolume", "ytMuted", "ytSpeed"]);
+const KEYS = new Set(["browserTabs", "browserBookmarks", "browserBookmarkFolders", "browserProfiles", "privaproxy.searchEngine", "statusInterval", "ytHistory", "ytRecommendations", "ytChannelInfo", "ytHomeAlgo", "ytSubs", "ytSavedLists", "ytQuality", "ytCaptionLang", "ytCaptionStyle", "ytSponsor", "ytResume", "ytTheater", "ytHlsChoice", "ytVolume", "ytMuted", "ytSpeed"]);
+const PROFILE_KEYS = new Set([...KEYS].filter(key => key !== "browserProfiles"));
+const validProfileKey = key => KEYS.has(key) || (() => { const match = /^profile:([a-zA-Z0-9-]{1,64}):([a-zA-Z0-9_.-]{1,80})$/.exec(key); return !!match && PROFILE_KEYS.has(match[2]); })();
 const MAX_PROFILE_BYTES = 1024 * 1024;
 const hashToken = token => crypto.createHash("sha256").update(token).digest("hex");
 class AccountError extends Error {
@@ -132,11 +134,11 @@ function createAccounts({ directory = process.env.PRIVAPROXY_DATA_DIR || path.jo
   }
 
   function patchProfile(id, changes, tabBase) {
-    if (!changes || typeof changes !== "object" || Array.isArray(changes) || Object.keys(changes).length > KEYS.size) throw new AccountError(400, "Invalid profile changes.");
+    if (!changes || typeof changes !== "object" || Array.isArray(changes) || Object.keys(changes).length > 1000) throw new AccountError(400, "Invalid profile changes.");
     const next = profile(id);
     for (const [key, value] of Object.entries(changes)) {
-      if (!KEYS.has(key) || value !== null && typeof value !== "string") throw new AccountError(400, "Invalid profile setting.");
-      if (key === "browserTabs" && tabBase !== undefined) next[key] = mergeTabs(next[key], tabBase, value);
+      if (!validProfileKey(key) || value !== null && typeof value !== "string") throw new AccountError(400, "Invalid profile setting.");
+      if ((key === "browserTabs" || /:browserTabs$/.test(key)) && tabBase !== undefined) next[key] = mergeTabs(next[key], tabBase, value);
       else if (value === null) delete next[key];
       else next[key] = value;
     }

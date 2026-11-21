@@ -1,10 +1,10 @@
 "use strict";
 const test = require("node:test"), assert = require("node:assert/strict"), vm = require("node:vm"), fs = require("node:fs");
 const SOURCE = fs.readFileSync(require.resolve("../public/js/account-storage.js"), "utf8");
-function boot({ data = {}, enabled = true, bootstrap = true, respond = async () => ({ status: 200 }), userId = "alice" } = {}) {
+function boot({ data = {}, enabled = true, bootstrap = true, respond = async () => ({ status: 200 }), userId = "alice", activeProfile = null } = {}) {
   const listeners = {}, calls = [], timers = new Map(), intervals = [];
   let next = 0, replaced;
-  const local = { getItem: () => "SHARED PRIVATE DATA", setItem() { throw new Error("must not use localStorage"); } };
+  const local = { getItem: key => key === "privaproxy.activeProfile" ? activeProfile : "SHARED PRIVATE DATA", setItem() { throw new Error("must not use localStorage"); } };
   const message = { textContent: "" };
   const sandbox = { PrivaPath: path => path, console, Map, Object, String, Error, Event, AbortController, Promise, JSON,
     localStorage: local, document: { hidden: false, getElementById: id => id === "accountSync" ? message : null, querySelectorAll: () => [] },
@@ -19,6 +19,16 @@ function boot({ data = {}, enabled = true, bootstrap = true, respond = async () 
   vm.createContext(sandbox); vm.runInContext(SOURCE, sandbox);
   return { sandbox, calls, timers, intervals, message, replaced: () => replaced, event: async type => { for (const fn of listeners[type] || []) await fn({}); } };
 }
+
+test("browser profiles read and write only their own namespaced preferences", async () => {
+  const alpha = boot({ activeProfile: "alpha", data: { "profile:alpha:ytHistory": "alpha history", "profile:beta:ytHistory": "beta history" } });
+  assert.equal(alpha.sandbox.PrivaStorage.getItem("ytHistory"), "alpha history");
+  alpha.sandbox.PrivaStorage.setItem("ytQuality", "1080");
+  assert.equal(await alpha.sandbox.PrivaAccount.flush(), true);
+  assert.deepEqual(JSON.parse(alpha.calls[0].options.body), { changes: { "profile:alpha:ytQuality": "1080" } });
+  const beta = boot({ activeProfile: "beta", data: { "profile:alpha:ytHistory": "alpha history", "profile:beta:ytHistory": "beta history" } });
+  assert.equal(beta.sandbox.PrivaStorage.getItem("ytHistory"), "beta history");
+});
 
 test("account storage starts with only its user's data and binds writes to account and CSRF token", async () => {
   const alice = boot({ data: { ytHistory: "alice history", ytQuality: "720" } });

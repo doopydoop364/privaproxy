@@ -9,6 +9,14 @@
   }
   if (!boot.enabled) { window.PrivaStorage = localStorage; return; }
   const values = new Map(Object.entries(boot.data));
+  const PROFILED_KEYS = new Set(["browserTabs", "browserBookmarks", "browserBookmarkFolders", "ytHistory", "ytRecommendations", "ytChannelInfo", "ytHomeAlgo", "ytSubs", "ytSavedLists", "ytQuality", "ytCaptionLang", "ytCaptionStyle", "ytSponsor", "ytResume", "ytTheater", "ytHlsChoice", "ytVolume", "ytMuted", "ytSpeed"]);
+  let activeProfile = "default";
+  try { const selected = localStorage.getItem("privaproxy.activeProfile"); if (/^[a-zA-Z0-9-]{1,64}$/.test(selected || "")) activeProfile = selected; } catch {}
+  const actualKey = key => PROFILED_KEYS.has(key) && activeProfile !== "default" ? `profile:${activeProfile}:${key}` : key;
+  const logicalKey = key => {
+    const match = /^profile:([a-zA-Z0-9-]{1,64}):(.+)$/.exec(key);
+    return match && match[1] === activeProfile && PROFILED_KEYS.has(match[2]) ? match[2] : key;
+  };
   const pending = new Map();
   let tabBase;
   let timer = null, running = null, stopped = false;
@@ -104,17 +112,33 @@
     window.dispatchEvent(event);
   }
   const storage = window.PrivaStorage = {
-    getItem: key => values.has(String(key)) ? values.get(String(key)) : null,
-    setItem: (key, value) => changed(String(key), String(value)),
-    removeItem: key => changed(String(key), null),
-    clear: () => { for (const key of values.keys()) changed(key, null); },
-    key: index => [...values.keys()][index] ?? null,
-    get length() { return values.size; },
+    getItem: key => { const name = String(key), stored = actualKey(name); if (values.has(stored)) return values.get(stored); return activeProfile === "default" && PROFILED_KEYS.has(name) ? values.get(name) ?? null : null; },
+    setItem: (key, value) => changed(actualKey(String(key)), String(value)),
+    removeItem: key => changed(actualKey(String(key)), null),
+    clear: () => { for (const key of values.keys()) { const active = logicalKey(key); if (active === key || PROFILED_KEYS.has(active)) changed(key, null); } },
+    key: index => [...new Set([...values.keys()].map(logicalKey).filter(key => !key.startsWith("profile:")))][index] ?? null,
+    get length() { return new Set([...values.keys()].map(logicalKey).filter(key => !key.startsWith("profile:"))).size; },
   };
   window.PrivaAccount = { user: boot.user, flush, saveTabs(value, base) {
     tabBase ??= base ?? '{"tabs":[]}';
-    changed("browserTabs", value);
+    changed(actualKey("browserTabs"), value);
   } };
+  window.PrivaProfiles = {
+    active: () => activeProfile,
+    list: () => { try { const items = JSON.parse(storage.getItem("browserProfiles") || "[]"); return Array.isArray(items) && items.length ? items : [{ id: "default", name: "Default" }]; } catch { return [{ id: "default", name: "Default" }]; } },
+    async create(name) {
+      const profiles = this.list();
+      if (profiles.length >= 10) throw new Error("You can create up to 10 profiles.");
+      const id = crypto.randomUUID(); profiles.push({ id, name }); storage.setItem("browserProfiles", JSON.stringify(profiles));
+      await flush(); localStorage.setItem("privaproxy.activeProfile", id); location.reload();
+    },
+    async switchTo(id) {
+      if (!this.list().some(profile => profile.id === id)) return;
+      if (id === activeProfile) return;
+      if (!await flush()) throw new Error("Profile changes are still saving. Try again.");
+      localStorage.setItem("privaproxy.activeProfile", id); location.reload();
+    },
+  };
   window.PrivaAccountSync = {
     getSnapshot: syncSnapshot,
     retry: async () => {
@@ -124,10 +148,11 @@
   };
   function merge(changes) {
     for (const [key, value] of Object.entries(changes)) {
-      if (pending.has(key) || running || storage.getItem(key) === value) continue;
-      const oldValue = storage.getItem(key);
+      if (pending.has(key) || running || values.get(key) === value) continue;
+      const exposedKey = logicalKey(key);
+      const oldValue = PROFILED_KEYS.has(exposedKey) ? storage.getItem(exposedKey) : values.get(key) ?? null;
       if (value === null) values.delete(key); else values.set(key, value);
-      notifyStorage(key, oldValue, value);
+      if (exposedKey === key || PROFILED_KEYS.has(exposedKey)) notifyStorage(exposedKey, oldValue, value);
     }
   }
   if (channel) channel.onmessage = event => { if (event.data?.changes) merge(event.data.changes); };
@@ -164,6 +189,33 @@
     flush(); event.preventDefault(); event.returnValue = "";
   });
   window.addEventListener("DOMContentLoaded", () => {
+    const profileControls = document.getElementById("profileControls");
+    const profilePicker = document.getElementById("profilePicker");
+    if (profileControls && profilePicker && window.PrivaProfiles) {
+      profileControls.hidden = false;
+      function renderProfiles() {
+        const active = window.PrivaProfiles.active();
+        profilePicker.replaceChildren();
+        for (const profile of window.PrivaProfiles.list()) {
+          const option = document.createElement("option"); option.value = profile.id; option.textContent = profile.name; profilePicker.append(option);
+        }
+        profilePicker.value = active;
+      }
+      renderProfiles();
+      profilePicker.addEventListener("change", async () => {
+        profilePicker.disabled = true;
+        try { await window.PrivaProfiles.switchTo(profilePicker.value); }
+        catch (error) { status(error.message); renderProfiles(); }
+        finally { profilePicker.disabled = false; }
+      });
+      document.getElementById("profileAdd")?.addEventListener("click", async () => {
+        const name = prompt("Name this browser profile")?.trim();
+        if (!name) return;
+        if (name.length > 32 || window.PrivaProfiles.list().some(profile => profile.name.toLowerCase() === name.toLowerCase())) { status("Choose a unique profile name up to 32 characters."); return; }
+        try { await window.PrivaProfiles.create(name); }
+        catch (error) { status(error.message); }
+      });
+    }
     const link = document.getElementById("accountLink");
     if (link) {
       document.getElementById("accountControls").hidden = false;

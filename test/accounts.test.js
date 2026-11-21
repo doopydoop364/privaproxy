@@ -125,6 +125,9 @@ test("profile write limits are enforced per account", async t => {
   for (let i = 0; i < 120; i++) assert.equal((await f.patch(alice, { ytQuality: "720" })).status, 200);
   assert.equal((await f.patch(alice, { ytQuality: "1080" })).status, 429);
   assert.equal((await f.patch(bob, { ytQuality: "1080" })).status, 200);
+  f.accounts.patchProfile(alice.user.id, { "profile:device-a:browserBookmarks": "[]" });
+  assert.equal(f.accounts.profile(alice.user.id)["profile:device-a:browserBookmarks"], "[]");
+  assert.throws(() => f.accounts.patchProfile(alice.user.id, { "profile:device-a:passwordHash": "nope" }), /Invalid profile setting/);
 });
 
 

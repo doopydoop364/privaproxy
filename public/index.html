@@ -31,6 +31,10 @@
       <span id="proxyStatus" class="proxy-status" role="status" hidden></span>
       <button id="proxyRetry" class="proxy-retry" type="button" hidden>Retry</button>
     </div>
+    <div id="profileControls" class="profile-controls" hidden>
+      <label><span class="sr-only">Browser profile</span><select id="profilePicker" aria-label="Browser profile"></select></label>
+      <button id="profileAdd" type="button" aria-label="Create browser profile" title="Create browser profile">+</button>
+    </div>
     <div id="accountControls" class="account-controls" hidden>
       <a id="accountLink" class="account-link" href="/account" title="Manage your account">
         <span id="accountAvatar" class="account-avatar" aria-hidden="true"></span>
@@ -194,7 +198,7 @@
 
   <section id="view-privacy" class="view privacy-view">
     <div class="status-heading"><h1>Privacy &amp; account</h1><a href="/account">Account settings</a></div>
-    <p class="status-muted">Manage browser data shared by your signed-in devices and review account sessions.</p>
+    <p class="status-muted">Manage browser data shared by your signed-in devices and review account sessions. Browser profiles separate tabs, bookmarks, and browsing preferences; synced cookies and site storage remain shared across profiles.</p>
     <div class="status-grid">
       <section class="status-card">
         <div class="status-heading"><h2>Synced site data</h2><button id="privacyRefresh" type="button">Refresh</button></div>
