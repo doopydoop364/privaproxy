@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PrivaSearch</title>
+  <script src="/js/base-path.js"></script>
+  <script src="/js/split-api.js"></script>
+  <script src="/api/account/bootstrap.js"></script>
+  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="/css/search-page.css" />
+</head>
+<body class="search-page">
+  <main>
+    <form id="psForm" role="search">
+      <label class="sr-only" for="psInput">Search query</label>
+      <input id="psInput" type="search" autocomplete="off" spellcheck="false" maxlength="200" placeholder="Search the web…" />
+      <button type="submit">Search</button>
+    </form>
+    <p id="psStatus" class="ps-status" role="status" hidden></p>
+    <ol id="psResults" class="ps-results"></ol>
+    <button id="psMore" class="ps-more" type="button" hidden>More results</button>
+  </main>
+  <script src="/js/search-page.js"></script>
+</body>
+</html>

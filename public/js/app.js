@@ -400,6 +400,20 @@ function normalizeUrl(raw) {
   return globalThis.privasearchUi?.searchUrl(trimmed) || `https://duckduckgo.com/html/?q=${encodeURIComponent(trimmed)}`;
 }
 
+function isSearchPageUrl(value) {
+  try {
+    const target = new URL(value, location.href);
+    const localSearch = new URL(window.PrivaPath("/search.html"), location.href);
+    return target.origin === location.origin && target.pathname === localSearch.pathname;
+  } catch { return false; }
+}
+
+function addressLabel(target) {
+  if (!isSearchPageUrl(target)) return target;
+  try { return new URL(target).searchParams.get("q") || "PrivaSearch"; }
+  catch { return "PrivaSearch"; }
+}
+
 function hostnameOf(url) {
   try {
     return new URL(url).hostname;
@@ -946,7 +960,7 @@ function setActiveTab(id) {
 
   const tab = getTab(id);
   if (tab && tab.realUrl) {
-    urlInput.value = tab.realUrl;
+    urlInput.value = addressLabel(tab.realUrl);
     browserEmpty.hidden = true;
     browserEmpty.style.display = "none";
   } else {
@@ -957,7 +971,7 @@ function setActiveTab(id) {
   }
   updateNavButtons();
   updateBookmarkBtn();
-  readerModeBtn.disabled = !(tab && tab.realUrl);
+  readerModeBtn.disabled = !(tab && tab.realUrl && !isSearchPageUrl(tab.realUrl));
   saveTabs();
 }
 
@@ -1022,7 +1036,9 @@ function setTabLoading(tab, loading) {
 function reloadTab(tab) {
   if (!tab || !tab.realUrl) return;
   setTabLoading(tab, true);
-  if (splitBrowser || tab.engine === "scramjet") {
+  if (isSearchPageUrl(tab.realUrl)) {
+    tab.iframeEl.contentWindow.location.reload();
+  } else if (splitBrowser || tab.engine === "scramjet") {
     tab.scramjetFrame.reload();
   } else {
     try {
@@ -1107,12 +1123,14 @@ async function navigateTab(id, rawTarget) {
   if (!tab) return;
   const target = normalizeUrl(rawTarget);
   if (!target) return;
+  const localSearch = isSearchPageUrl(target);
   // Also gates early address-bar submissions and bookmarks, not just restoration.
-  const ready = await (tab.engine === "scramjet" ? scramjetReady : uvReady);
+  const ready = localSearch || await (tab.engine === "scramjet" ? scramjetReady : uvReady);
   if (!ready || getTab(id) !== tab) return;
 
-  tab.tabEl.querySelector(".browser-tab-title").textContent = hostnameOf(target);
-  tab.tabEl.querySelector(".browser-tab-close").setAttribute("aria-label", `Close tab: ${hostnameOf(target)}`);
+  const label = addressLabel(target);
+  tab.tabEl.querySelector(".browser-tab-title").textContent = localSearch ? `Search: ${label}` : hostnameOf(target);
+  tab.tabEl.querySelector(".browser-tab-close").setAttribute("aria-label", `Close tab: ${localSearch ? `Search: ${label}` : hostnameOf(target)}`);
   setTabFavicon(tab, DEFAULT_FAVICON);
   // Set before setTabLoading()/pushHistory() below (both can call updateNavButtons(),
   // which reads tab.realUrl to decide whether Reload/Stop is enabled): a brand-new
@@ -1121,7 +1139,10 @@ async function navigateTab(id, rawTarget) {
   tab.realUrl = target; // optimistic; corrected once the navigation actually resolves
   setTabLoading(tab, true);
 
-  if (splitBrowser || tab.engine === "scramjet") {
+  if (localSearch) {
+    tab.iframeEl.src = target;
+    pushHistory(tab, target);
+  } else if (splitBrowser || tab.engine === "scramjet") {
     tab.scramjetFrame.go(target); // urlchange listener handles the rest
   } else {
     tab.iframeEl.src = __uv$config.prefix + __uv$config.encodeUrl(target);
@@ -1129,11 +1150,11 @@ async function navigateTab(id, rawTarget) {
   }
 
   if (tab.id === activeTabId) {
-    urlInput.value = target;
+    urlInput.value = localSearch ? label : target;
     browserEmpty.hidden = true;
     browserEmpty.style.display = "none";
     updateBookmarkBtn();
-    readerModeBtn.disabled = false;
+    readerModeBtn.disabled = localSearch;
   }
 }
 
@@ -1168,12 +1189,16 @@ function goHistory(tab, direction) {
 
   const target = tab.history[newIndex];
   tab.suppressHistoryPush = true;
-  tab.tabEl.querySelector(".browser-tab-title").textContent = hostnameOf(target);
-  tab.tabEl.querySelector(".browser-tab-close").setAttribute("aria-label", `Close tab: ${hostnameOf(target)}`);
+  const localSearch = isSearchPageUrl(target);
+  const label = addressLabel(target);
+  tab.tabEl.querySelector(".browser-tab-title").textContent = localSearch ? `Search: ${label}` : hostnameOf(target);
+  tab.tabEl.querySelector(".browser-tab-close").setAttribute("aria-label", `Close tab: ${localSearch ? `Search: ${label}` : hostnameOf(target)}`);
   setTabFavicon(tab, DEFAULT_FAVICON);
   setTabLoading(tab, true);
 
-  if (splitBrowser || tab.engine === "scramjet") {
+  if (localSearch) {
+    tab.iframeEl.src = target;
+  } else if (splitBrowser || tab.engine === "scramjet") {
     tab.scramjetFrame.go(target); // NOT .back()/.forward() -- see comment above
   } else {
     tab.iframeEl.src = __uv$config.prefix + __uv$config.encodeUrl(target);
@@ -1182,7 +1207,7 @@ function goHistory(tab, direction) {
   saveTabs();
 
   if (tab.id === activeTabId) {
-    urlInput.value = target;
+    urlInput.value = localSearch ? label : target;
     updateNavButtons();
     updateBookmarkBtn();
   }
@@ -1231,7 +1256,7 @@ function onFrameLoad(id) {
     tab.iframeEl.contentWindow.addEventListener("hashchange", syncLocation);
     tab.iframeEl.contentWindow.addEventListener("popstate", syncLocation);
   }
-  if (tab.engine === "scramjet" && tab.realUrl) loadFavicon(tab, tab.realUrl);
+  if (tab.engine === "scramjet" && tab.realUrl && !isSearchPageUrl(tab.realUrl)) loadFavicon(tab, tab.realUrl);
 
   try {
     const doc = tab.iframeEl.contentDocument;
@@ -1248,8 +1273,9 @@ function onFrameLoad(id) {
   try {
     const title = tab.iframeEl.contentDocument?.title;
     if (title) {
-      tab.tabEl.querySelector(".browser-tab-title").textContent = title;
-      tab.tabEl.querySelector(".browser-tab-close").setAttribute("aria-label", `Close tab: ${title}`);
+      const label = isSearchPageUrl(tab.realUrl) ? `Search: ${addressLabel(tab.realUrl)}` : title;
+      tab.tabEl.querySelector(".browser-tab-title").textContent = label;
+      tab.tabEl.querySelector(".browser-tab-close").setAttribute("aria-label", `Close tab: ${label}`);
     }
   } catch {
     // Some pages briefly land on about:blank mid-navigation; ignore.
@@ -1417,6 +1443,15 @@ browseForm.addEventListener("submit", (e) => {
 
 // Hand-off for the Search view (public/js/privasearch.js): show a result, or an external engine search, in the proxied browser. Always through the proxy.
 window.privaproxyBrowse = (target) => {
+  document.querySelector('.tab[data-view="browser"]')?.click();
+  if (!activeTabId) createTab(target);
+  else navigateTab(activeTabId, target);
+};
+
+window.privaproxySearch = (query) => {
+  const trimmed = String(query ?? "").trim().slice(0, 200);
+  if (!trimmed) return;
+  const target = new URL(`${window.PrivaPath("/search.html")}?q=${encodeURIComponent(trimmed)}`, location.href).href;
   document.querySelector('.tab[data-view="browser"]')?.click();
   if (!activeTabId) createTab(target);
   else navigateTab(activeTabId, target);

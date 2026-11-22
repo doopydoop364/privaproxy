@@ -29,7 +29,6 @@
 
     <nav id="sectionNavigation" class="tabs" role="tablist" aria-label="Main sections" aria-orientation="horizontal" tabindex="-1">
       <button class="tab is-active" id="nav-browser" data-view="browser" role="tab" aria-controls="view-browser" aria-selected="true" tabindex="0">Browser</button>
-      <button class="tab" id="nav-search" data-view="search" role="tab" aria-controls="view-search" aria-selected="false" tabindex="-1">Search</button>
       <button class="tab" id="nav-youtube" data-view="youtube" role="tab" aria-controls="view-youtube" aria-selected="false" tabindex="-1">YouTube</button>
       <button class="tab" id="nav-privacy" data-view="privacy" role="tab" aria-controls="view-privacy" aria-selected="false" tabindex="-1">Privacy</button>
       <button class="tab" id="nav-downloads" data-view="downloads" role="tab" aria-controls="view-downloads" aria-selected="false" tabindex="-1">Downloads</button>
@@ -85,6 +84,7 @@
         <button type="button" id="readerModeBtn" class="nav-btn" title="Open Reader mode" aria-label="Open Reader mode" aria-controls="readerPane" aria-pressed="false" disabled>Reader</button>
         <button type="submit">Go</button>
       </form>
+      <datalist id="searchSuggestions"></datalist>
       <p id="browserFullscreenStatus" role="status" hidden></p>
     </div>
 
@@ -114,19 +114,6 @@
     <ul id="tabSearchResults" role="listbox" aria-label="Open tabs"></ul>
     <p class="status-muted">Press Enter to open the first match · Esc to close · Ctrl+Shift+A to search tabs</p>
   </dialog>
-
-  <!-- SEARCH VIEW (PrivaSearch results, or a hand-off to the browser for DuckDuckGo) -->
-  <section id="view-search" class="view search-view" role="tabpanel" aria-labelledby="nav-search" tabindex="-1">
-    <form id="psForm" class="address-bar ps" role="search">
-      <input id="psInput" type="search" list="searchSuggestions" autocomplete="off" spellcheck="false" maxlength="200" placeholder="Search the web..." aria-label="Search query" />
-      <datalist id="searchSuggestions"></datalist>
-      <button type="submit">Search</button>
-    </form>
-    <p class="status-muted search-privacy-note">Suggestions come from recent searches saved to your account. Typed text is not sent until you submit a search.</p>
-    <p id="psStatus" class="ps-status" role="status" hidden></p>
-    <ol id="psResults" class="ps-results"></ol>
-    <button id="psMore" class="ps-more" type="button" hidden>More results</button>
-  </section>
 
   <!-- YOUTUBE VIEW -->
   <section id="view-youtube" class="view" role="tabpanel" aria-labelledby="nav-youtube" tabindex="-1">

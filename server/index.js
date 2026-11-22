@@ -35,6 +35,11 @@ if (apiOrigin) {
     const html = fs.readFileSync(path.join(publicDir, "index.html"), "utf8");
     res.type("html").send(splitHtml(htmlPaths(html), apiOrigin));
   });
+  ui.get("/search.html", (req, res) => {
+    const publicDir = req.privaChannel === "next" ? nextPublicDir : stablePublicDir;
+    const html = fs.readFileSync(path.join(publicDir, "search.html"), "utf8");
+    res.type("html").send(splitHtml(html, apiOrigin, req.privaBasePath));
+  });
   ui.use("/vendor/hls", express.static(path.dirname(require.resolve("hls.js"))));
   ui.use((req, res, next) => (req.privaChannel === "next" ? nextStatic : stableStatic)(req, res, next));
   ui.use((_req, res) => res.sendStatus(404));
@@ -80,6 +85,11 @@ if (typeof server.prependListener === "function") server.prependListener("upgrad
 });
 
 auth.mount(app);
+app.get("/search.html", (req, res) => {
+  const publicDir = req.privaChannel === "next" ? nextPublicDir : stablePublicDir;
+  const html = fs.readFileSync(path.join(publicDir, "search.html"), "utf8");
+  res.type("html").send(htmlPaths(html, req.privaBasePath));
+});
 if (!auth.enabled) app.use(cors());
 
 // --- API routes ---
